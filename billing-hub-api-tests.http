@@ -1,0 +1,213 @@
+### BillingHub API Complete Test Suite
+@baseUrl = http://localhost:8081
+@token = YOUR_ACCESS_TOKEN_HERE
+@refreshToken = YOUR_REFRESH_TOKEN_HERE
+
+###############################################################################
+# 1. AUTHENTICATION CONTROLLER (/auth)
+###############################################################################
+
+### 1.1 Register New Account
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "firstName": "Admin",
+  "lastName": "Manager",
+  "email": "admin@billinghub.com",
+  "password": "Password123!"
+}
+
+### 1.2 Login Account
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@billinghub.com",
+  "password": "Password123!"
+}
+
+### 1.3 Get Current User Profile
+GET {{baseUrl}}/auth/profile
+Authorization: Bearer {{token}}
+
+### 1.4 Refresh Access Token
+POST {{baseUrl}}/auth/refresh-token
+Content-Type: application/json
+
+{
+  "refreshToken": "{{refreshToken}}"
+}
+
+
+###############################################################################
+# 2. USER CONTROLLER (/api/v1/users)
+###############################################################################
+
+### 2.1 Create User Directly
+POST {{baseUrl}}/api/v1/users
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "firstName": "John",
+  "lastName": "Doe",
+  "email": "john.doe@billinghub.com",
+  "password": "Password123!",
+  "address": "123 Tech Street",
+  "phone": "0912345678",
+  "title": "Senior Accountant"
+}
+
+### 2.2 Get User By ID
+GET {{baseUrl}}/api/v1/users/1
+Authorization: Bearer {{token}}
+
+
+###############################################################################
+# 3. CUSTOMER CONTROLLER (/api/v1/customers)
+###############################################################################
+
+### 3.1 Create B2B Customer
+POST {{baseUrl}}/api/v1/customers
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "FPT Software Corporation",
+  "email": "contact@fpt.com",
+  "type": "INSTITUTION",
+  "status": "ACTIVE",
+  "address": "Duy Tan, Cau Giay, Ha Noi",
+  "phone": "02437689000"
+}
+
+### 3.2 Get Customer List (Paginated & Search)
+GET {{baseUrl}}/api/v1/customers?page=0&size=10&search=FPT
+Authorization: Bearer {{token}}
+
+### 3.3 Get Customer By ID
+GET {{baseUrl}}/api/v1/customers/1
+Authorization: Bearer {{token}}
+
+### 3.4 Update Customer Info
+PUT {{baseUrl}}/api/v1/customers/1
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "FPT Software Global",
+  "email": "global@fpt.com",
+  "type": "INSTITUTION",
+  "status": "ACTIVE",
+  "address": "FPT Tower, Pham Van Bach, Ha Noi",
+  "phone": "02437689999"
+}
+
+### 3.5 Update Customer Status
+PATCH {{baseUrl}}/api/v1/customers/1/status?status=ACTIVE
+Authorization: Bearer {{token}}
+
+### 3.6 Get Customer Activity History
+GET {{baseUrl}}/api/v1/customers/1/activities
+Authorization: Bearer {{token}}
+
+### 3.7 Delete Customer (ROLE_SYSADMIN / ACCOUNTANT)
+DELETE {{baseUrl}}/api/v1/customers/1
+Authorization: Bearer {{token}}
+
+
+###############################################################################
+# 4. SERVICE CONTROLLER (/api/v1/services)
+###############################################################################
+
+### 4.1 Create New Service Package
+POST {{baseUrl}}/api/v1/services
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Enterprise SaaS Plan",
+  "description": "Full access to B2B SaaS features with 24/7 dedicated support",
+  "price": 499.00,
+  "taxRate": 10.0
+}
+
+### 4.2 Get Service List (Paginated)
+GET {{baseUrl}}/api/v1/services?page=0&size=10&activeOnly=true
+Authorization: Bearer {{token}}
+
+### 4.3 Get Service By ID
+GET {{baseUrl}}/api/v1/services/1
+Authorization: Bearer {{token}}
+
+### 4.4 Update Service Pricing (Creates Price History)
+PUT {{baseUrl}}/api/v1/services/1
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Enterprise SaaS Plan (v2)",
+  "description": "Updated pricing for Q4 Enterprise SaaS Plan",
+  "price": 599.00,
+  "taxRate": 10.0
+}
+
+### 4.5 Get Price History for Service
+GET {{baseUrl}}/api/v1/services/1/price-history
+Authorization: Bearer {{token}}
+
+
+###############################################################################
+# 5. SUBSCRIPTION CONTROLLER (/api/v1/subscriptions)
+###############################################################################
+
+### 5.1 Create Subscription for Customer
+POST {{baseUrl}}/api/v1/subscriptions
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "customerId": 1,
+  "serviceId": 1,
+  "billingCycle": "MONTHLY",
+  "startDate": "2026-10-07"
+}
+
+### 5.2 Get Subscriptions List
+GET {{baseUrl}}/api/v1/subscriptions?page=0&size=10&status=ACTIVE
+Authorization: Bearer {{token}}
+
+### 5.3 Get Subscription By ID
+GET {{baseUrl}}/api/v1/subscriptions/1
+Authorization: Bearer {{token}}
+
+### 5.4 Get Subscriptions By Customer ID
+GET {{baseUrl}}/api/v1/subscriptions/customer/1
+Authorization: Bearer {{token}}
+
+### 5.5 Cancel Subscription
+PATCH {{baseUrl}}/api/v1/subscriptions/1/cancel
+Authorization: Bearer {{token}}
+
+
+###############################################################################
+# 6. DASHBOARD CONTROLLER (/api/v1/dashboard)
+###############################################################################
+
+### 6.1 Get Dashboard Statistics
+GET {{baseUrl}}/api/v1/dashboard/stats
+Authorization: Bearer {{token}}
+
+
+###############################################################################
+# 7. AUDIT LOG CONTROLLER (/api/v1/audit-logs)
+###############################################################################
+
+### 7.1 Get System Audit Logs (Paginated)
+GET {{baseUrl}}/api/v1/audit-logs?page=0&size=15
+Authorization: Bearer {{token}}
+
+### 7.2 Get Audit Logs Filtered by Entity
+GET {{baseUrl}}/api/v1/audit-logs/entity?entityName=Customer&entityId=1
+Authorization: Bearer {{token}}

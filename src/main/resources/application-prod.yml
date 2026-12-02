@@ -1,0 +1,78 @@
+server:
+  port: ${PORT:8081}
+
+spring:
+  application:
+    name: billing-hub
+
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/billing_hub}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:root}
+
+  jpa:
+    database-platform: org.hibernate.dialect.MySQLDialect
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+
+  sql:
+    init:
+      mode: never
+
+  mail:
+    host: ${MAIL_HOST:smtp.ethereal.email}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+            required: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+
+twilio:
+  enabled: ${TWILIO_ENABLED:false}
+  sid-key: ${TWILIO_SID:}
+  token-key: ${TWILIO_TOKEN:}
+  from-number: ${TWILIO_FROM:}
+
+application:
+  client:
+    url: ${CLIENT_URL:http://localhost:5173}
+
+jwt:
+  secret: ${JWT_SECRET:billing-hub-prod-super-secret-key-2024-must-be-long-enough-for-hmac512}
+
+billing:
+  dunning:
+    cron: ${DUNNING_CRON:0 0 0 * * ?}
+    enabled: ${DUNNING_ENABLED:true}
+
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:false}
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
+    path: /swagger-ui.html

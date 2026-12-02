@@ -1,0 +1,80 @@
+server:
+  port: 8081
+
+spring:
+
+  application:
+    name: billing-hub
+
+  datasource:
+    url: jdbc:mysql://localhost:3306/billing_hub
+    username: root
+    password: 090902
+
+  jpa:
+    database-platform: org.hibernate.dialect.MySQLDialect
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+
+  sql:
+    init:
+      mode: never
+
+  mail:
+    host: ${MAIL_HOST:smtp.ethereal.email}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:raina.thiel8@ethereal.email}
+    password: ${MAIL_PASSWORD:KwApStTbRbZV4HmSpN}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+            required: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 8
+          max-idle: 8
+          min-idle: 0
+
+
+twilio:
+  enabled: ${TWILIO_ENABLED:false}
+  sid-key: ${TWILIO_SID:<your_twilio_sid>}
+  token-key: ${TWILIO_TOKEN:<your_twilio_token>}
+  from-number: ${TWILIO_FROM:<your_twilio_phone>}
+
+application:
+  client:
+    url: ${CLIENT_URL:http://localhost:5173}
+
+jwt:
+  secret: billing-hub-super-secret-key-2024-must-be-long-enough-for-hmac512
+
+billing:
+  dunning:
+    cron: ${DUNNING_CRON:0 0 0 * * ?}
+    enabled: ${DUNNING_ENABLED:true}
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+    tags-sorter: alpha

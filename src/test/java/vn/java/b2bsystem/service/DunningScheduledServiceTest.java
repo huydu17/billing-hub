@@ -1,0 +1,194 @@
+package vn.java.b2bsystem.service;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import vn.java.b2bsystem.dto.response.DunningBatchResult;
+import vn.java.b2bsystem.entity.Customer;
+import vn.java.b2bsystem.entity.Invoice;
+import vn.java.b2bsystem.entity.User;
+import vn.java.b2bsystem.enumeration.CustomerType;
+import vn.java.b2bsystem.enumeration.InvoiceStatus;
+import vn.java.b2bsystem.enumeration.PaymentStatus;
+import vn.java.b2bsystem.repository.CustomerActivityRepository;
+import vn.java.b2bsystem.repository.InvoiceRepository;
+import vn.java.b2bsystem.repository.PaymentRepository;
+import vn.java.b2bsystem.repository.UserRepository;
+import vn.java.b2bsystem.service.implementation.DunningScheduledServiceImpl;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+public class DunningScheduledServiceTest {
+
+    @Mock
+    private InvoiceRepository invoiceRepository;
+
+    @Mock
+    private PaymentRepository paymentRepository;
+
+    @Mock
+    private CustomerActivityRepository customerActivityRepository;
+
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private EmailService emailService;
+
+    @InjectMocks
+    private DunningScheduledServiceImpl dunningScheduledService;
+
+    private User adminUser;
+    private Customer customer;
+
+    @BeforeEach
+    void setUp() {
+        adminUser = User.builder()
+                .id(1L)
+                .email("admin@billinghub.vn")
+                .firstName("Admin")
+                .lastName("Hệ thống")
+                .build();
+
+        customer = Customer.builder()
+                .id(10L)
+                .name("Công ty CP FPT")
+                .email("finance@fpt.com.vn")
+                .type(CustomerType.ENTERPRISE)
+                .build();
+    }
+
+    @Test
+    @DisplayName("Quét và chuyển trạng thái các hóa đơn ISSUED quá hạn sang OVERDUE")
+    void testScanAndMarkOverdueInvoices() {
+        LocalDate today = LocalDate.now();
+        Invoice overdueInvoice = Invoice.builder()
+                .id(1L)
+                .invoiceNumber("INV-202610-0001")
+                .customer(customer)
+                .totalAmount(new BigDecimal("10000000"))
+                .status(InvoiceStatus.ISSUED)
+                .dueDate(today.minusDays(2))
+                .createdBy(adminUser)
+                .build();
+
+        when(invoiceRepository.findByStatusAndDueDateLessThan(InvoiceStatus.ISSUED, today))
+                .thenReturn(List.of(overdueInvoice));
+        when(invoiceRepository.findUnpaidInvoicesForDunning())
+                .thenReturn(Collections.emptyList());
+
+        DunningBatchResult result = dunningScheduledService.executeDunningJob();
+
+        assertEquals(1, result.getOverdueInvoicesCount());
+        assertEquals(InvoiceStatus.OVERDUE, overdueInvoice.getStatus());
+        verify(invoiceRepository, times(1)).save(overdueInvoice);
+    }
+
+    @Test
+    @DisplayName("Gửi email nhắc nợ khi hóa đơn rơi vào mốc sắp đến hạn trong 3 ngày")
+    void testSendScheduledDunningReminders_MilestoneDueIn3Days() {
+        LocalDate today = LocalDate.now();
+        Invoice invoice = Invoice.builder()
+                .id(2L)
+                .invoiceNumber("INV-202610-0002")
+                .customer(customer)
+                .totalAmount(new BigDecimal("5000000"))
+                .status(InvoiceStatus.ISSUED)
+                .dueDate(today.plusDays(3))
+                .createdBy(adminUser)
+                .build();
+
+        when(invoiceRepository.findByStatusAndDueDateLessThan(InvoiceStatus.ISSUED, today))
+                .thenReturn(Collections.emptyList());
+        when(invoiceRepository.findUnpaidInvoicesForDunning())
+                .thenReturn(List.of(invoice));
+        when(paymentRepository.sumAmountByInvoiceIdAndStatus(eq(2L), eq(PaymentStatus.CONFIRMED)))
+                .thenReturn(BigDecimal.ZERO);
+
+        DunningBatchResult result = dunningScheduledService.executeDunningJob();
+
+        assertEquals(1, result.getReminderEmailsSentCount());
+        assertEquals(0, result.getSkippedDueToAntiSpamCount());
+        assertNotNull(invoice.getLastReminderSentAt());
+        verify(emailService, times(1)).sendInvoiceReminderEmail(
+                eq("Công ty CP FPT"),
+                eq("finance@fpt.com.vn"),
+                eq("INV-202610-0002"),
+                eq("5000000"),
+                eq(today.plusDays(3).toString()),
+                contains("Sắp đến hạn trong 3 ngày")
+        );
+        verify(customerActivityRepository, times(1)).save(any());
+    }
+
+    @Test
+    @DisplayName("Cơ chế Anti-Spam: Không gửi 2 email nhắc nợ trong cùng 1 ngày cho 1 hóa đơn")
+    void testAntiSpam_DoesNotSendTwiceInSameDay() {
+        LocalDate today = LocalDate.now();
+        Invoice invoice = Invoice.builder()
+                .id(3L)
+                .invoiceNumber("INV-202610-0003")
+                .customer(customer)
+                .totalAmount(new BigDecimal("8000000"))
+                .status(InvoiceStatus.ISSUED)
+                .dueDate(today) // Đến hạn hôm nay
+                .lastReminderSentAt(LocalDateTime.now()) // Đã gửi sáng nay
+                .createdBy(adminUser)
+                .build();
+
+        when(invoiceRepository.findByStatusAndDueDateLessThan(InvoiceStatus.ISSUED, today))
+                .thenReturn(Collections.emptyList());
+        when(invoiceRepository.findUnpaidInvoicesForDunning())
+                .thenReturn(List.of(invoice));
+        when(paymentRepository.sumAmountByInvoiceIdAndStatus(eq(3L), eq(PaymentStatus.CONFIRMED)))
+                .thenReturn(BigDecimal.ZERO);
+
+        DunningBatchResult result = dunningScheduledService.executeDunningJob();
+
+        assertEquals(0, result.getReminderEmailsSentCount());
+        assertEquals(1, result.getSkippedDueToAntiSpamCount());
+        verify(emailService, never()).sendInvoiceReminderEmail(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Hóa đơn đã thanh toán đầy đủ không bao giờ bị gửi email đòi nợ")
+    void testFullyPaidInvoice_NotReminded() {
+        LocalDate today = LocalDate.now();
+        Invoice invoice = Invoice.builder()
+                .id(4L)
+                .invoiceNumber("INV-202610-0004")
+                .customer(customer)
+                .totalAmount(new BigDecimal("10000000"))
+                .status(InvoiceStatus.ISSUED)
+                .dueDate(today.plusDays(3))
+                .createdBy(adminUser)
+                .build();
+
+        when(invoiceRepository.findByStatusAndDueDateLessThan(InvoiceStatus.ISSUED, today))
+                .thenReturn(Collections.emptyList());
+        when(invoiceRepository.findUnpaidInvoicesForDunning())
+                .thenReturn(List.of(invoice));
+        // Đã thanh toán đủ 10 triệu
+        when(paymentRepository.sumAmountByInvoiceIdAndStatus(eq(4L), eq(PaymentStatus.CONFIRMED)))
+                .thenReturn(new BigDecimal("10000000"));
+
+        DunningBatchResult result = dunningScheduledService.executeDunningJob();
+
+        assertEquals(0, result.getReminderEmailsSentCount());
+        verify(emailService, never()).sendInvoiceReminderEmail(any(), any(), any(), any(), any(), any());
+    }
+}

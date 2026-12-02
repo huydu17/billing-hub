@@ -1,0 +1,308 @@
+package vn.java.b2bsystem.service.implementation;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import vn.java.b2bsystem.dto.request.InvoiceCreateRequest;
+import vn.java.b2bsystem.dto.request.InvoiceItemRequest;
+import vn.java.b2bsystem.dto.response.CustomerDebtResponse;
+import vn.java.b2bsystem.dto.response.InvoiceResponse;
+import vn.java.b2bsystem.dtomapper.InvoiceDTOMapper;
+import vn.java.b2bsystem.entity.*;
+import vn.java.b2bsystem.enumeration.InvoiceStatus;
+import vn.java.b2bsystem.enumeration.PaymentStatus;
+import vn.java.b2bsystem.exception.ApiException;
+import vn.java.b2bsystem.repository.*;
+import vn.java.b2bsystem.service.AuditLogService;
+import vn.java.b2bsystem.service.EmailService;
+import vn.java.b2bsystem.service.InvoiceService;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.text.DecimalFormat;
+import java.text.NumberFormat;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+@Transactional
+public class InvoiceServiceImpl implements InvoiceService {
+
+    private final InvoiceRepository invoiceRepository;
+    private final InvoiceItemRepository invoiceItemRepository;
+    private final CustomerRepository customerRepository;
+    private final SubscriptionRepository subscriptionRepository;
+    private final ServiceRepository serviceRepository;
+    private final PaymentRepository paymentRepository;
+    private final EmailService emailService;
+    private final AuditLogService auditLogService;
+
+    @Override
+    public InvoiceResponse createInvoice(InvoiceCreateRequest form, User authenticatedUser) {
+        Customer customer = customerRepository.findById(form.getCustomerId())
+                .filter(c -> !c.isDeleted())
+                .orElseThrow(() -> new ApiException("Không tìm thấy khách hàng với mã ID: " + form.getCustomerId()));
+
+        Subscription subscription = null;
+        if (form.getSubscriptionId() != null) {
+            subscription = subscriptionRepository.findById(form.getSubscriptionId()).orElse(null);
+        }
+
+        // 1. Tính toán giá trị các món hàng
+        BigDecimal subtotal = BigDecimal.ZERO;
+        List<InvoiceItem> itemsToSave = new ArrayList<>();
+
+        for (InvoiceItemRequest itemReq : form.getItems()) {
+            vn.java.b2bsystem.entity.Service service = null;
+            if (itemReq.getServiceId() != null) {
+                service = serviceRepository.findById(itemReq.getServiceId()).orElse(null);
+            }
+
+            BigDecimal itemAmount = itemReq.getUnitPrice().multiply(BigDecimal.valueOf(itemReq.getQuantity()));
+            subtotal = subtotal.add(itemAmount);
+
+            InvoiceItem item = InvoiceItem.builder()
+                    .service(service)
+                    .description(itemReq.getDescription())
+                    .quantity(itemReq.getQuantity())
+                    .unitPrice(itemReq.getUnitPrice())
+                    .amount(itemAmount)
+                    .build();
+            itemsToSave.add(item);
+        }
+
+        // 2. Tính toán chiết khấu, thuế VAT và tổng tiền
+        BigDecimal discount = form.getDiscount() != null ? form.getDiscount() : BigDecimal.ZERO;
+        BigDecimal taxRate = form.getTaxRate() != null ? form.getTaxRate() : BigDecimal.valueOf(10);
+        BigDecimal taxableAmount = subtotal.subtract(discount).max(BigDecimal.ZERO);
+        BigDecimal taxAmount = taxableAmount.multiply(taxRate).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        BigDecimal totalAmount = taxableAmount.add(taxAmount);
+
+        // 3. Ngày tháng & Trạng thái
+        LocalDate issueDate = form.getIssueDate() != null ? form.getIssueDate() : LocalDate.now();
+        LocalDate dueDate = form.getDueDate() != null ? form.getDueDate() : issueDate.plusDays(15);
+        InvoiceStatus status = form.getStatus() != null ? form.getStatus() : InvoiceStatus.DRAFT;
+        String billingPeriod = form.getBillingPeriod() != null ? form.getBillingPeriod() :
+                issueDate.format(DateTimeFormatter.ofPattern("MM/yyyy"));
+
+        String invoiceNumber = generateUniqueInvoiceNumber();
+
+        // 4. Lưu Invoice
+        Invoice invoice = Invoice.builder()
+                .invoiceNumber(invoiceNumber)
+                .customer(customer)
+                .subscription(subscription)
+                .subtotal(subtotal)
+                .discount(discount)
+                .taxRate(taxRate)
+                .taxAmount(taxAmount)
+                .totalAmount(totalAmount)
+                .status(status)
+                .billingPeriod(billingPeriod)
+                .issueDate(issueDate)
+                .dueDate(dueDate)
+                .notes(form.getNotes())
+                .createdBy(authenticatedUser)
+                .build();
+
+        Invoice savedInvoice = invoiceRepository.save(invoice);
+
+        // 5. Gắn Invoice vào Items và lưu
+        for (InvoiceItem item : itemsToSave) {
+            item.setInvoice(savedInvoice);
+            invoiceItemRepository.save(item);
+        }
+        savedInvoice.setItems(itemsToSave);
+
+        log.info("Hóa đơn {} đã được tạo cho khách hàng: {}", invoiceNumber, customer.getName());
+        auditLogService.logAction("Invoice", savedInvoice.getId().toString(), "CREATE", null, invoiceNumber + " (Tổng: " + totalAmount + ")", authenticatedUser);
+        return InvoiceDTOMapper.fromInvoice(savedInvoice);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<InvoiceResponse> getInvoices(int page, int size, InvoiceStatus status, String search) {
+        PageRequest pageRequest = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+        String searchParam = (search != null && !search.trim().isEmpty()) ? search.trim() : null;
+        return invoiceRepository.searchInvoices(status, searchParam, pageRequest)
+                .map(InvoiceDTOMapper::fromInvoice);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public InvoiceResponse getInvoiceById(Long id) {
+        Invoice invoice = invoiceRepository.findById(id)
+                .orElseThrow(() -> new ApiException("Không tìm thấy hóa đơn với mã ID: " + id));
+        return InvoiceDTOMapper.fromInvoice(invoice);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public InvoiceResponse getInvoiceByNumber(String invoiceNumber) {
+        Invoice invoice = invoiceRepository.findByInvoiceNumber(invoiceNumber)
+                .orElseThrow(() -> new ApiException("Không tìm thấy hóa đơn với số: " + invoiceNumber));
+        return InvoiceDTOMapper.fromInvoice(invoice);
+    }
+
+    @Override
+    public InvoiceResponse issueInvoice(Long id, User authenticatedUser) {
+        Invoice invoice = invoiceRepository.findById(id)
+                .orElseThrow(() -> new ApiException("Không tìm thấy hóa đơn với mã ID: " + id));
+
+        if (invoice.getStatus() == InvoiceStatus.PAID) {
+            throw new ApiException("Hóa đơn này đã được thanh toán, không thể phát hành lại.");
+        }
+        if (invoice.getStatus() == InvoiceStatus.CANCELLED) {
+            throw new ApiException("Hóa đơn này đã bị hủy, không thể phát hành.");
+        }
+
+        invoice.setStatus(InvoiceStatus.ISSUED);
+        invoice.setIssueDate(LocalDate.now());
+        if (invoice.getDueDate() == null || invoice.getDueDate().isBefore(invoice.getIssueDate())) {
+            invoice.setDueDate(invoice.getIssueDate().plusDays(15));
+        }
+
+        Invoice updated = invoiceRepository.save(invoice);
+        log.info("Hóa đơn {} đã được phát hành chính thức bởi {}", updated.getInvoiceNumber(), authenticatedUser.getEmail());
+        auditLogService.logAction("Invoice", updated.getId().toString(), "ISSUE", InvoiceStatus.DRAFT.name(), InvoiceStatus.ISSUED.name(), authenticatedUser);
+        return InvoiceDTOMapper.fromInvoice(updated);
+    }
+
+    @Override
+    public InvoiceResponse cancelInvoice(Long id, User authenticatedUser) {
+        Invoice invoice = invoiceRepository.findById(id)
+                .orElseThrow(() -> new ApiException("Không tìm thấy hóa đơn với mã ID: " + id));
+
+        if (invoice.getStatus() == InvoiceStatus.PAID) {
+            throw new ApiException("Không thể hủy hóa đơn đã thanh toán hoàn tất.");
+        }
+
+        InvoiceStatus oldStatus = invoice.getStatus();
+        invoice.setStatus(InvoiceStatus.CANCELLED);
+        Invoice updated = invoiceRepository.save(invoice);
+        log.info("Hóa đơn {} đã bị hủy bởi {}", updated.getInvoiceNumber(), authenticatedUser.getEmail());
+        auditLogService.logAction("Invoice", updated.getId().toString(), "CANCEL", oldStatus.name(), InvoiceStatus.CANCELLED.name(), authenticatedUser);
+        return InvoiceDTOMapper.fromInvoice(updated);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CustomerDebtResponse> getDebtReport() {
+        List<Invoice> unpaidInvoices = invoiceRepository.findAll().stream()
+                .filter(i -> i.getStatus() == InvoiceStatus.ISSUED || i.getStatus() == InvoiceStatus.OVERDUE)
+                .collect(Collectors.toList());
+
+        LocalDate today = LocalDate.now();
+        Map<Customer, List<Invoice>> customerInvoicesMap = unpaidInvoices.stream()
+                .filter(i -> i.getCustomer() != null && !i.getCustomer().isDeleted())
+                .collect(Collectors.groupingBy(Invoice::getCustomer));
+
+        List<CustomerDebtResponse> report = new ArrayList<>();
+
+        for (Map.Entry<Customer, List<Invoice>> entry : customerInvoicesMap.entrySet()) {
+            Customer customer = entry.getKey();
+            List<Invoice> customerInvoices = entry.getValue();
+
+            BigDecimal totalDebt = BigDecimal.ZERO;
+            BigDecimal notDue = BigDecimal.ZERO;
+            BigDecimal overdue30 = BigDecimal.ZERO;
+            BigDecimal overdue60 = BigDecimal.ZERO;
+            BigDecimal overdue90 = BigDecimal.ZERO;
+            long count = 0;
+
+            for (Invoice inv : customerInvoices) {
+                BigDecimal paid = paymentRepository.sumAmountByInvoiceIdAndStatus(inv.getId(), PaymentStatus.CONFIRMED);
+                BigDecimal remaining = inv.getTotalAmount().subtract(paid).max(BigDecimal.ZERO);
+
+                if (remaining.compareTo(BigDecimal.ZERO) > 0) {
+                    totalDebt = totalDebt.add(remaining);
+                    count++;
+
+                    if (inv.getDueDate() == null || !today.isAfter(inv.getDueDate())) {
+                        notDue = notDue.add(remaining);
+                    } else {
+                        long daysOverdue = ChronoUnit.DAYS.between(inv.getDueDate(), today);
+                        if (daysOverdue <= 30) {
+                            overdue30 = overdue30.add(remaining);
+                        } else if (daysOverdue <= 60) {
+                            overdue60 = overdue60.add(remaining);
+                        } else {
+                            overdue90 = overdue90.add(remaining);
+                        }
+                    }
+                }
+            }
+
+            if (totalDebt.compareTo(BigDecimal.ZERO) > 0) {
+                report.add(CustomerDebtResponse.builder()
+                        .customerId(customer.getId())
+                        .customerName(customer.getName())
+                        .customerEmail(customer.getEmail())
+                        .customerPhone(customer.getPhone())
+                        .totalDebt(totalDebt)
+                        .notDue(notDue)
+                        .overdue30(overdue30)
+                        .overdue60(overdue60)
+                        .overdue90(overdue90)
+                        .unpaidInvoicesCount(count)
+                        .build());
+            }
+        }
+
+        report.sort((a, b) -> b.getTotalDebt().compareTo(a.getTotalDebt()));
+        return report;
+    }
+
+    @Override
+    public void sendDebtReminder(Long customerId, User authenticatedUser) {
+        Customer customer = customerRepository.findById(customerId)
+                .filter(c -> !c.isDeleted())
+                .orElseThrow(() -> new ApiException("Không tìm thấy khách hàng với mã ID: " + customerId));
+
+        if (customer.getEmail() == null || customer.getEmail().trim().isEmpty()) {
+            throw new ApiException("Khách hàng này chưa có địa chỉ email để gửi thông báo nhắc nợ.");
+        }
+
+        List<CustomerDebtResponse> report = getDebtReport();
+        CustomerDebtResponse debtInfo = report.stream()
+                .filter(r -> r.getCustomerId().equals(customerId))
+                .findFirst()
+                .orElseThrow(() -> new ApiException("Khách hàng hiện không có công nợ quá hạn cần nhắc."));
+
+        BigDecimal overdueTotal = debtInfo.getOverdue30().add(debtInfo.getOverdue60()).add(debtInfo.getOverdue90());
+        NumberFormat fmt = new DecimalFormat("#,###");
+
+        emailService.sendDebtReminderEmail(
+                customer.getName(),
+                customer.getEmail(),
+                fmt.format(debtInfo.getTotalDebt()),
+                fmt.format(overdueTotal)
+        );
+
+        log.info("Email nhắc nợ đã được gửi tới khách hàng {} ({}) bởi {}",
+                customer.getName(), customer.getEmail(), authenticatedUser.getEmail());
+    }
+
+    private String generateUniqueInvoiceNumber() {
+        String datePrefix = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMM"));
+        for (int i = 0; i < 10; i++) {
+            int randomNum = (int) (Math.random() * 9000) + 1000;
+            String invoiceNumber = "INV-" + datePrefix + "-" + randomNum;
+            if (invoiceRepository.findByInvoiceNumber(invoiceNumber).isEmpty()) {
+                return invoiceNumber;
+            }
+        }
+        return "INV-" + datePrefix + "-" + (System.currentTimeMillis() % 10000);
+    }
+}
