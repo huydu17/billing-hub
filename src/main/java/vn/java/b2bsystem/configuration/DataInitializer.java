@@ -2,7 +2,10 @@ package vn.java.b2bsystem.configuration;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -11,9 +14,14 @@ import vn.java.b2bsystem.entity.Role;
 import vn.java.b2bsystem.entity.RolePermission;
 import vn.java.b2bsystem.entity.User;
 import vn.java.b2bsystem.entity.UserRole;
+import vn.java.b2bsystem.repository.PermissionRepository;
+import vn.java.b2bsystem.repository.RolePermissionRepository;
 import vn.java.b2bsystem.repository.RoleRepository;
 import vn.java.b2bsystem.repository.UserRepository;
 import vn.java.b2bsystem.repository.UserRoleRepository;
+import vn.java.b2bsystem.service.SystemSettingService;
+
+import java.util.List;
 
 @Component
 @RequiredArgsConstructor
@@ -23,19 +31,27 @@ public class DataInitializer implements CommandLineRunner {
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final UserRoleRepository userRoleRepository;
-    private final vn.java.b2bsystem.repository.PermissionRepository permissionRepository;
-    private final vn.java.b2bsystem.repository.RolePermissionRepository rolePermissionRepository;
+    private final PermissionRepository permissionRepository;
+    private final RolePermissionRepository rolePermissionRepository;
+    private final SystemSettingService systemSettingService;
     private final BCryptPasswordEncoder passwordEncoder;
+    private final Environment environment;
+
+    @Value("${application.admin.default-email:admin@billinghub.vn}")
+    private String defaultAdminEmail;
+
+    @Value("${application.admin.default-password:Admin123@}")
+    private String defaultAdminPassword;
 
     @Override
     @Transactional
     public void run(String... args) {
         initPermissionsAndRoles();
         initDefaultAdmin();
+        initDefaultSystemSettings();
     }
 
     private void initPermissionsAndRoles() {
-        Role sysAdminRole = createRoleIfNotExists("SYSADMIN", "Quản trị viên cấp cao hệ thống");
         Role adminRole = createRoleIfNotExists("ADMIN", "Quản trị viên toàn quyền hệ thống");
         Role saleRole = createRoleIfNotExists("SALE", "Nhân viên kinh doanh");
         Role accountantRole = createRoleIfNotExists("ACCOUNTANT", "Kế toán viên quản lý hóa đơn & thanh toán");
@@ -58,33 +74,26 @@ public class DataInitializer implements CommandLineRunner {
         Permission sysSettings = createPermissionIfNotExists("sys_settings", "SYSTEM", "CONFIG", "Thay đổi cấu hình hệ thống");
 
         // 2. Gán quyền mặc định nếu Role chưa có bất kỳ quyền nào
-        assignPermissionsIfEmpty(sysAdminRole, java.util.List.of(
+        assignPermissionsIfEmpty(adminRole, List.of(
                 crmView, crmCreate, crmEdit, crmDelete,
                 srvView, subCreate,
                 invView, invIssue, invPay,
                 sysAudit, sysSettings
         ));
 
-        assignPermissionsIfEmpty(adminRole, java.util.List.of(
-                crmView, crmCreate, crmEdit, crmDelete,
-                srvView, subCreate,
-                invView, invIssue, invPay,
-                sysAudit, sysSettings
-        ));
-
-        assignPermissionsIfEmpty(saleRole, java.util.List.of(
+        assignPermissionsIfEmpty(saleRole, List.of(
                 crmView, crmCreate, crmEdit,
                 srvView, subCreate,
                 invView
         ));
 
-        assignPermissionsIfEmpty(accountantRole, java.util.List.of(
+        assignPermissionsIfEmpty(accountantRole, List.of(
                 crmView,
                 srvView,
                 invView, invIssue, invPay
         ));
 
-        assignPermissionsIfEmpty(managerRole, java.util.List.of(
+        assignPermissionsIfEmpty(managerRole, List.of(
                 crmView, crmCreate, crmEdit,
                 srvView, subCreate,
                 invView, invIssue, invPay,
@@ -104,7 +113,7 @@ public class DataInitializer implements CommandLineRunner {
         });
     }
 
-    private void assignPermissionsIfEmpty(Role role, java.util.List<Permission> permissions) {
+    private void assignPermissionsIfEmpty(Role role, List<Permission> permissions) {
         if (rolePermissionRepository.findByRoleId(role.getId()).isEmpty()) {
             permissions.forEach(p -> {
                 RolePermission rp = RolePermission.builder()
@@ -128,15 +137,14 @@ public class DataInitializer implements CommandLineRunner {
     }
 
     private void initDefaultAdmin() {
-        String adminEmail = "admin@billinghub.vn";
-        if (userRepository.findByEmail(adminEmail).isEmpty()) {
+        if (userRepository.findByEmail(defaultAdminEmail).isEmpty()) {
             Role adminRole = createRoleIfNotExists("ADMIN", "Quản trị viên toàn quyền hệ thống");
 
             User admin = User.builder()
                     .firstName("Quản trị")
                     .lastName("Hệ thống")
-                    .email(adminEmail)
-                    .password(passwordEncoder.encode("Admin123@"))
+                    .email(defaultAdminEmail)
+                    .password(passwordEncoder.encode(defaultAdminPassword))
                     .phone("0901234567")
                     .title("Super Administrator")
                     .address("Hà Nội, Việt Nam")
@@ -154,15 +162,23 @@ public class DataInitializer implements CommandLineRunner {
                     .build();
             userRoleRepository.save(userRole);
 
-            log.info("\n" +
-                    "================================================================================\n" +
-                    "  >>> ĐÃ KHỞI TẠO TÀI KHOẢN ADMIN MẶC ĐỊNH CHO HỆ THỐNG:\n" +
-                    "  >>> Email       : {}\n" +
-                    "  >>> Mật khẩu    : Admin123@\n" +
-                    "  >>> Vai trò     : ADMIN (ROLE_ADMIN)\n" +
-                    "  >>> Trạng thái  : Kích hoạt (enabled = true)\n" +
-                    "================================================================================\n",
-                    adminEmail);
+            if (environment.acceptsProfiles(Profiles.of("dev"))) {
+                log.info("\n" +
+                        "================================================================================\n" +
+                        "  >>> ĐÃ KHỞI TẠO TÀI KHOẢN ADMIN MẶC ĐỊNH CHO HỆ THỐNG (DEV):\n" +
+                        "  >>> Email       : {}\n" +
+                        "  >>> Mật khẩu    : {}\n" +
+                        "  >>> Vai trò     : ADMIN (ROLE_ADMIN)\n" +
+                        "  >>> Trạng thái  : Kích hoạt (enabled = true)\n" +
+                        "================================================================================\n",
+                        defaultAdminEmail, defaultAdminPassword);
+            } else {
+                log.info("Đã khởi tạo tài khoản ADMIN mặc định: {}", defaultAdminEmail);
+            }
         }
+    }
+
+    private void initDefaultSystemSettings() {
+        systemSettingService.getSettingEntity();
     }
 }

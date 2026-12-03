@@ -58,8 +58,8 @@ public class RoleServiceImpl implements RoleService {
                     .collect(Collectors.toSet());
 
             for (Permission p : allPermissions) {
-                // Vai trò ADMIN luôn sở hữu 100% quyền
-                boolean hasPermission = "ADMIN".equalsIgnoreCase(role.getName()) || assignedNames.contains(p.getName());
+                // Vai trò ADMIN / SYSADMIN luôn sở hữu 100% quyền
+                boolean hasPermission = isProtectedAdminRole(role.getName()) || assignedNames.contains(p.getName());
                 permsForRole.put(p.getName(), hasPermission);
             }
             rolePermissionsMap.put(role.getName(), permsForRole);
@@ -84,8 +84,8 @@ public class RoleServiceImpl implements RoleService {
         for (Map.Entry<String, Map<String, Boolean>> entry : matrix.entrySet()) {
             String roleName = entry.getKey().trim().toUpperCase();
 
-            // Bỏ qua ADMIN vì Admin luôn có toàn quyền tuyệt đối
-            if ("ADMIN".equals(roleName)) {
+            // Bỏ qua ADMIN / SYSADMIN vì luôn có toàn quyền tuyệt đối
+            if (isProtectedAdminRole(roleName)) {
                 continue;
             }
 
@@ -113,6 +113,10 @@ public class RoleServiceImpl implements RoleService {
             }
             log.info("Đã cập nhật ma trận quyền cho vai trò: {}", roleName);
         }
+    }
+
+    private boolean isProtectedAdminRole(String roleName) {
+        return "ADMIN".equalsIgnoreCase(roleName) || "SYSADMIN".equalsIgnoreCase(roleName);
     }
 
     private PermissionMatrixResponse.ModuleGroup createGroup(String groupName, List<String> permNames, Map<String, Permission> permMap) {

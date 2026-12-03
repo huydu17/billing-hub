@@ -10,9 +10,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import vn.java.b2bsystem.dto.response.ResponseData;
-import vn.java.b2bsystem.entity.Role;
+import vn.java.b2bsystem.dto.response.RoleResponse;
+import vn.java.b2bsystem.dtomapper.RoleDTOMapper;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/v1/roles")
@@ -23,8 +25,10 @@ public class RoleController {
     private final vn.java.b2bsystem.service.RoleService roleService;
 
     @GetMapping
-    public ResponseEntity<ResponseData<List<Role>>> getRoles() {
-        List<Role> roles = roleService.getRoles();
+    public ResponseEntity<ResponseData<List<RoleResponse>>> getRoles() {
+        List<RoleResponse> roles = roleService.getRoles().stream()
+                .map(RoleDTOMapper::fromRole)
+                .collect(Collectors.toList());
         return ResponseEntity.ok(new ResponseData<>(
                 HttpStatus.OK.value(),
                 "Lấy danh sách vai trò thành công",

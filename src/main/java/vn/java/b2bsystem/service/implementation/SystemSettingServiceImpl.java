@@ -21,14 +21,12 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     private final SystemSettingRepository systemSettingRepository;
 
     @Override
-    @Transactional(readOnly = true)
     public SystemSettingResponse getSettings() {
         SystemSetting setting = getSettingEntity();
         return mapToResponse(setting);
     }
 
     @Override
-    @Transactional(readOnly = true)
     public SystemSetting getSettingEntity() {
         return systemSettingRepository.findFirstByOrderByIdAsc()
                 .orElseGet(this::createDefaultSetting);

@@ -14,9 +14,10 @@ import org.springframework.web.bind.annotation.*;
 import vn.java.b2bsystem.annotation.RateLimited;
 import vn.java.b2bsystem.dto.request.*;
 import vn.java.b2bsystem.dto.response.ResponseData;
+import vn.java.b2bsystem.dto.response.UserEventResponse;
 import vn.java.b2bsystem.dto.response.UserResponse;
+import vn.java.b2bsystem.dtomapper.AuditDTOMapper;
 import vn.java.b2bsystem.entity.User;
-import vn.java.b2bsystem.entity.UserEvent;
 import vn.java.b2bsystem.enumeration.EventType;
 import vn.java.b2bsystem.enumeration.RateLimitType;
 import vn.java.b2bsystem.event.UserAuthEvent;
@@ -30,6 +31,7 @@ import vn.java.b2bsystem.utils.RequestUtils;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import static java.util.Map.of;
 import static org.springframework.security.authentication.UsernamePasswordAuthenticationToken.unauthenticated;
@@ -202,9 +204,11 @@ public class AuthController {
     }
 
     @GetMapping("/events")
-    public ResponseEntity<ResponseData<List<UserEvent>>> getUserEvents(Authentication authentication) {
+    public ResponseEntity<ResponseData<List<UserEventResponse>>> getUserEvents(Authentication authentication) {
         User currentUser = (User) authentication.getPrincipal();
-        List<UserEvent> events = userEventService.getUserEvents(currentUser.getId());
+        List<UserEventResponse> events = userEventService.getUserEvents(currentUser.getId()).stream()
+                .map(AuditDTOMapper::fromUserEvent)
+                .collect(Collectors.toList());
         return ResponseEntity.ok(new ResponseData<>(
                 HttpStatus.OK.value(),
                 "Lấy lịch sử sự kiện đăng nhập thành công.",

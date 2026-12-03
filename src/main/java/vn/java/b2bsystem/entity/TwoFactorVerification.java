@@ -9,15 +9,15 @@ import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDateTime;
 
-import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT;
+import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
 
 @Data
 @SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-@JsonInclude(NON_DEFAULT)
+@JsonInclude(NON_NULL)
 @Entity
-@Table(name = "TwoFactorVerifications")
+@Table(name = "two_factor_verifications")
 public class TwoFactorVerification {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

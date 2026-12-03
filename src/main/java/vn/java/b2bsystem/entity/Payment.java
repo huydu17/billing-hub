@@ -1,5 +1,6 @@
 package vn.java.b2bsystem.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
@@ -12,15 +13,17 @@ import vn.java.b2bsystem.enumeration.PaymentStatus;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT;
+import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
 
 @Data
 @SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-@JsonInclude(NON_DEFAULT)
+@JsonInclude(NON_NULL)
 @Entity
-@Table(name = "Payments")
+@Table(name = "payments", indexes = {
+        @Index(name = "IDX_Payments_Status_PaidAt", columnList = "status, paid_at")
+})
 public class Payment {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -30,7 +33,7 @@ public class Payment {
     @JoinColumn(name = "invoice_id", nullable = false)
     private Invoice invoice;
     
-    @Column(nullable = false)
+    @Column(nullable = false, precision = 15, scale = 2)
     private BigDecimal amount;
     
     @Enumerated(EnumType.STRING)
@@ -43,6 +46,7 @@ public class Payment {
     @Column(name = "reference_code")
     private String referenceCode;
     
+    @Column(columnDefinition = "TEXT")
     private String notes;
     
     @Column(name = "paid_at", updatable = false)
@@ -50,6 +54,7 @@ public class Payment {
     
     @ManyToOne
     @JoinColumn(name = "recorded_by", nullable = false)
+    @JsonIgnoreProperties({"userRoles", "password", "isNotLocked", "isUsingMfa", "enabled"})
     private User recordedBy;
 
     @PrePersist

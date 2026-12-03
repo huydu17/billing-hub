@@ -112,7 +112,11 @@ public class PaymentServiceTest {
         request.setAmount(BigDecimal.valueOf(4000000)); // Mới trả 4 triệu trên 10 triệu
         request.setMethod(PaymentMethod.BANK_TRANSFER);
 
-        when(paymentRepository.save(any(Payment.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(invocation -> {
+            Payment p = invocation.getArgument(0);
+            p.setId(2L);
+            return p;
+        });
 
         PaymentResponse response = paymentService.createPayment(request, accountantUser);
 

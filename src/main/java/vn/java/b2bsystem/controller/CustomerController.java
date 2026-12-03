@@ -7,10 +7,13 @@ import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import vn.java.b2bsystem.dto.response.CustomerActivityResponse;
+import vn.java.b2bsystem.dto.response.CustomerResponse;
+import vn.java.b2bsystem.dto.response.HttpResponse;
+import vn.java.b2bsystem.dtomapper.CustomerDTOMapper;
 import vn.java.b2bsystem.entity.Customer;
 import vn.java.b2bsystem.entity.CustomerActivity;
 import vn.java.b2bsystem.dto.request.CustomerActivityRequest;
-import vn.java.b2bsystem.dto.response.HttpResponse;
 import vn.java.b2bsystem.entity.User;
 import vn.java.b2bsystem.enumeration.CustomerStatus;
 import vn.java.b2bsystem.dto.request.CustomerCreateRequest;
@@ -19,6 +22,7 @@ import vn.java.b2bsystem.service.CustomerService;
 
 import java.net.URI;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static java.time.LocalDateTime.now;
 import static java.util.Map.of;
@@ -40,7 +44,7 @@ public class CustomerController {
         return ResponseEntity.created(URI.create("/api/v1/customers/" + customer.getId()))
                 .body(HttpResponse.builder()
                         .timeStamp(now().toString())
-                        .data(of("customer", customer))
+                        .data(of("customer", CustomerDTOMapper.fromCustomer(customer)))
                         .message("Tạo khách hàng mới thành công")
                         .status(CREATED)
                         .statusCode(CREATED.value())
@@ -52,7 +56,8 @@ public class CustomerController {
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "10") int size,
             @RequestParam(value = "search", required = false) String search) {
-        Page<Customer> customersPage = customerService.getCustomers(page, size, search);
+        Page<CustomerResponse> customersPage = customerService.getCustomers(page, size, search)
+                .map(CustomerDTOMapper::fromCustomer);
         return ResponseEntity.ok()
                 .body(HttpResponse.builder()
                         .timeStamp(now().toString())
@@ -69,7 +74,7 @@ public class CustomerController {
         return ResponseEntity.ok()
                 .body(HttpResponse.builder()
                         .timeStamp(now().toString())
-                        .data(of("customer", customer))
+                        .data(of("customer", CustomerDTOMapper.fromCustomer(customer)))
                         .message("Lấy thông tin khách hàng thành công")
                         .status(OK)
                         .statusCode(OK.value())
@@ -86,7 +91,7 @@ public class CustomerController {
         return ResponseEntity.ok()
                 .body(HttpResponse.builder()
                         .timeStamp(now().toString())
-                        .data(of("customer", updatedCustomer))
+                        .data(of("customer", CustomerDTOMapper.fromCustomer(updatedCustomer)))
                         .message("Cập nhật thông tin khách hàng thành công")
                         .status(OK)
                         .statusCode(OK.value())
@@ -103,7 +108,7 @@ public class CustomerController {
         return ResponseEntity.ok()
                 .body(HttpResponse.builder()
                         .timeStamp(now().toString())
-                        .data(of("customer", updatedCustomer))
+                        .data(of("customer", CustomerDTOMapper.fromCustomer(updatedCustomer)))
                         .message("Cập nhật trạng thái khách hàng thành công")
                         .status(OK)
                         .statusCode(OK.value())
@@ -125,7 +130,9 @@ public class CustomerController {
 
     @GetMapping("/{id}/activities")
     public ResponseEntity<HttpResponse> getCustomerActivities(@PathVariable("id") Long id) {
-        List<CustomerActivity> activities = customerService.getCustomerActivities(id);
+        List<CustomerActivityResponse> activities = customerService.getCustomerActivities(id).stream()
+                .map(CustomerDTOMapper::fromActivity)
+                .collect(Collectors.toList());
         return ResponseEntity.ok()
                 .body(HttpResponse.builder()
                         .timeStamp(now().toString())
@@ -140,7 +147,8 @@ public class CustomerController {
     public ResponseEntity<HttpResponse> getAllCustomerActivities(
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "20") int size) {
-        Page<CustomerActivity> activities = customerService.getAllCustomerActivities(page, size);
+        Page<CustomerActivityResponse> activities = customerService.getAllCustomerActivities(page, size)
+                .map(CustomerDTOMapper::fromActivity);
         return ResponseEntity.ok()
                 .body(HttpResponse.builder()
                         .timeStamp(now().toString())
@@ -161,7 +169,7 @@ public class CustomerController {
         return ResponseEntity.created(URI.create("/api/v1/customers/" + id + "/activities/" + activity.getId()))
                 .body(HttpResponse.builder()
                         .timeStamp(now().toString())
-                        .data(of("activity", activity))
+                        .data(of("activity", CustomerDTOMapper.fromActivity(activity)))
                         .message("Ghi nhận tương tác thành công")
                         .status(CREATED)
                         .statusCode(CREATED.value())

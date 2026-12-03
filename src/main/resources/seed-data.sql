@@ -52,15 +52,15 @@ VALUES
 (6, 'Hương', 'Vũ Thu', 'huong.ketoan@billinghub.vn', '$2a$12$rUe5lcBY7npcbhlqVlcpGOGebSg5Nnj55ayK571VTg9CWvcZgESOG', 'TP. Hồ Chí Minh', '0912345005', 'Kế toán Thanh toán & Đối soát', 'Theo dõi dòng tiền, thu nợ và đối soát sao kê ngân hàng', 1, 1, 0, 'https://cdn-icons-png.flaticon.com/512/3135/3135810.png', '2026-06-15 14:00:00'),
 (7, 'Dũng', 'Lê Tiến', 'dung.manager@billinghub.vn', '$2a$12$rUe5lcBY7npcbhlqVlcpGOGebSg5Nnj55ayK571VTg9CWvcZgESOG', 'Hà Nội', '0912345006', 'Giám đốc Vận hành B2B', 'Giám sát hoạt động kinh doanh, dịch vụ và SLA khách hàng', 1, 1, 0, 'https://cdn-icons-png.flaticon.com/512/3135/3135755.png', '2026-05-01 07:45:00');
 
--- Gán vai trò cho Users
+-- Gán vai trò cho Users (tra cứu theo tên vai trò để tránh lệch role_id)
 INSERT INTO user_roles (user_id, role_id)
 VALUES
-(2, 2), -- Hoang: SALE
-(3, 2), -- Linh: SALE
-(4, 2), -- Tuan: SALE
-(5, 3), -- Mai: ACCOUNTANT
-(6, 3), -- Huong: ACCOUNTANT
-(7, 4); -- Dung: MANAGER
+(2, (SELECT id FROM roles WHERE name = 'SALE')),
+(3, (SELECT id FROM roles WHERE name = 'SALE')),
+(4, (SELECT id FROM roles WHERE name = 'SALE')),
+(5, (SELECT id FROM roles WHERE name = 'ACCOUNTANT')),
+(6, (SELECT id FROM roles WHERE name = 'ACCOUNTANT')),
+(7, (SELECT id FROM roles WHERE name = 'MANAGER'));
 
 -- ----------------------------------------------------------------------------
 -- 3. SEED SERVICES (B2B SaaS & CLOUD PACKAGES)

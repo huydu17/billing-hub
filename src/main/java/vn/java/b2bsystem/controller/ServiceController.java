@@ -7,16 +7,19 @@ import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
-import vn.java.b2bsystem.dto.response.HttpResponse;
-import vn.java.b2bsystem.entity.Service;
-import vn.java.b2bsystem.entity.ServicePriceHistory;
-import vn.java.b2bsystem.entity.User;
 import vn.java.b2bsystem.dto.request.ServiceCreateRequest;
 import vn.java.b2bsystem.dto.request.ServiceUpdateRequest;
+import vn.java.b2bsystem.dto.response.HttpResponse;
+import vn.java.b2bsystem.dto.response.ServicePriceHistoryResponse;
+import vn.java.b2bsystem.dto.response.ServiceResponse;
+import vn.java.b2bsystem.dtomapper.ServiceDTOMapper;
+import vn.java.b2bsystem.entity.Service;
+import vn.java.b2bsystem.entity.User;
 import vn.java.b2bsystem.service.CatalogService;
 
 import java.net.URI;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static java.time.LocalDateTime.now;
 import static java.util.Map.of;
@@ -37,7 +40,7 @@ public class ServiceController {
         return ResponseEntity.created(URI.create("/api/v1/services/" + service.getId()))
                 .body(HttpResponse.builder()
                         .timeStamp(now().toString())
-                        .data(of("service", service))
+                        .data(of("service", ServiceDTOMapper.fromService(service)))
                         .message("Tạo dịch vụ mới thành công")
                         .status(CREATED)
                         .statusCode(CREATED.value())
@@ -50,7 +53,8 @@ public class ServiceController {
             @RequestParam(value = "size", defaultValue = "10") int size,
             @RequestParam(value = "search", required = false) String search,
             @RequestParam(value = "activeOnly", required = false) Boolean activeOnly) {
-        Page<Service> servicesPage = catalogService.getServices(page, size, search, activeOnly);
+        Page<ServiceResponse> servicesPage = catalogService.getServices(page, size, search, activeOnly)
+                .map(ServiceDTOMapper::fromService);
         return ResponseEntity.ok()
                 .body(HttpResponse.builder()
                         .timeStamp(now().toString())
@@ -67,7 +71,7 @@ public class ServiceController {
         return ResponseEntity.ok()
                 .body(HttpResponse.builder()
                         .timeStamp(now().toString())
-                        .data(of("service", service))
+                        .data(of("service", ServiceDTOMapper.fromService(service)))
                         .message("Lấy thông tin dịch vụ thành công")
                         .status(OK)
                         .statusCode(OK.value())
@@ -84,7 +88,7 @@ public class ServiceController {
         return ResponseEntity.ok()
                 .body(HttpResponse.builder()
                         .timeStamp(now().toString())
-                        .data(of("service", updatedService))
+                        .data(of("service", ServiceDTOMapper.fromService(updatedService)))
                         .message("Cập nhật thông tin dịch vụ thành công")
                         .status(OK)
                         .statusCode(OK.value())
@@ -93,7 +97,9 @@ public class ServiceController {
 
     @GetMapping("/{id}/price-history")
     public ResponseEntity<HttpResponse> getPriceHistory(@PathVariable("id") Long id) {
-        List<ServicePriceHistory> priceHistory = catalogService.getPriceHistory(id);
+        List<ServicePriceHistoryResponse> priceHistory = catalogService.getPriceHistory(id).stream()
+                .map(ServiceDTOMapper::fromPriceHistory)
+                .collect(Collectors.toList());
         return ResponseEntity.ok()
                 .body(HttpResponse.builder()
                         .timeStamp(now().toString())
