@@ -78,6 +78,7 @@ billing:
   dunning:
     cron: ${DUNNING_CRON:0 0 0 * * ?}
     enabled: ${DUNNING_ENABLED:true}
+    suspend-after-days: ${DUNNING_SUSPEND_DAYS:7}
   auto-invoicing:
     cron: ${AUTO_INVOICING_CRON:0 0 1 * * ?}
     enabled: ${AUTO_INVOICING_ENABLED:true}

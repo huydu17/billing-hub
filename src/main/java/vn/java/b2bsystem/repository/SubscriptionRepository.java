@@ -17,5 +17,6 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
     List<Subscription> findByCustomerIdOrderByCreatedAtDesc(Long customerId);
     Page<Subscription> findByStatus(SubscriptionStatus status, Pageable pageable);
     List<Subscription> findByStatusAndNextBillDateLessThanEqual(SubscriptionStatus status, LocalDate date);
+    long countByCustomerIdAndStatus(Long customerId, SubscriptionStatus status);
     long countByStatus(SubscriptionStatus status);
 }

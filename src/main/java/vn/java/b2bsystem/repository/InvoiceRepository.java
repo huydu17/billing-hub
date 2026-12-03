@@ -20,6 +20,8 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
 
     boolean existsBySubscriptionIdAndBillingPeriod(Long subscriptionId, String billingPeriod);
 
+    boolean existsByCustomerIdAndStatus(Long customerId, InvoiceStatus status);
+
     Page<Invoice> findByStatus(InvoiceStatus status, Pageable pageable);
 
     Page<Invoice> findByCustomerId(Long customerId, Pageable pageable);

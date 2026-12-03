@@ -17,6 +17,7 @@ public class DunningBatchResult {
     private int overdueInvoicesCount;
     private int reminderEmailsSentCount;
     private int skippedDueToAntiSpamCount;
+    private int suspendedCustomersCount;
     private List<String> details;
 }
 

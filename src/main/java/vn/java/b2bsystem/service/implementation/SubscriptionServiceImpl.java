@@ -123,6 +123,19 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         auditLogService.logAction("Subscription", cancelledSubscription.getId().toString(), "CANCEL",
                 SubscriptionStatus.ACTIVE.name(), SubscriptionStatus.CANCELLED.name(), authenticatedUser);
 
+        Customer customer = subscription.getCustomer();
+        if (customer != null && customer.getStatus() != CustomerStatus.CHURNED
+                && subscriptionRepository.countByCustomerIdAndStatus(customer.getId(), SubscriptionStatus.ACTIVE) == 0) {
+            CustomerStatus oldCustomerStatus = customer.getStatus();
+            customer.setStatus(CustomerStatus.CHURNED);
+            customerRepository.save(customer);
+            logCustomerActivity(customer, authenticatedUser, "AUTO_CHURNED_NO_ACTIVE_SUB",
+                    "Khách hàng tự động chuyển sang CHURNED do không còn thuê bao ACTIVE nào.");
+            auditLogService.logAction("Customer", customer.getId().toString(), "AUTO_CHURN",
+                    oldCustomerStatus != null ? oldCustomerStatus.name() : "UNKNOWN",
+                    CustomerStatus.CHURNED.name(), authenticatedUser);
+        }
+
         return cancelledSubscription;
     }
 

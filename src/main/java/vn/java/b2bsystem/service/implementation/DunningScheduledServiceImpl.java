@@ -2,25 +2,33 @@ package vn.java.b2bsystem.service.implementation;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.java.b2bsystem.dto.response.DunningBatchResult;
+import vn.java.b2bsystem.entity.Customer;
 import vn.java.b2bsystem.entity.CustomerActivity;
 import vn.java.b2bsystem.entity.Invoice;
+import vn.java.b2bsystem.entity.SystemSetting;
 import vn.java.b2bsystem.entity.User;
+import vn.java.b2bsystem.enumeration.CustomerStatus;
 import vn.java.b2bsystem.enumeration.InvoiceStatus;
 import vn.java.b2bsystem.enumeration.PaymentStatus;
 import vn.java.b2bsystem.repository.CustomerActivityRepository;
+import vn.java.b2bsystem.repository.CustomerRepository;
 import vn.java.b2bsystem.repository.InvoiceRepository;
 import vn.java.b2bsystem.repository.PaymentRepository;
+import vn.java.b2bsystem.repository.SystemSettingRepository;
 import vn.java.b2bsystem.repository.UserRepository;
+import vn.java.b2bsystem.service.AuditLogService;
 import vn.java.b2bsystem.service.DunningScheduledService;
 import vn.java.b2bsystem.service.EmailService;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -31,9 +39,15 @@ public class DunningScheduledServiceImpl implements DunningScheduledService {
 
     private final InvoiceRepository invoiceRepository;
     private final PaymentRepository paymentRepository;
+    private final CustomerRepository customerRepository;
     private final CustomerActivityRepository customerActivityRepository;
+    private final SystemSettingRepository systemSettingRepository;
     private final UserRepository userRepository;
     private final EmailService emailService;
+    private final AuditLogService auditLogService;
+
+    @Value("${billing.dunning.suspend-after-days:7}")
+    private int suspendAfterDays = 7;
 
     /**
      * Tự động chạy lúc 00:00 mỗi đêm (hoặc theo cấu hình cron trong application.yml)
@@ -55,6 +69,10 @@ public class DunningScheduledServiceImpl implements DunningScheduledService {
         int overdueCount = 0;
         int reminderSentCount = 0;
         int skippedCount = 0;
+        int suspendedCount = 0;
+
+        boolean autoSuspendEnabled = isAutoSuspendEnabled();
+        int suspendThresholdDays = suspendAfterDays > 0 ? suspendAfterDays : 7;
 
         // ── 1. Quét chuyển hóa đơn ISSUED quá hạn sang OVERDUE ─────────────────
         List<Invoice> expiredInvoices = invoiceRepository.findByStatusAndDueDateLessThan(InvoiceStatus.ISSUED, today);
@@ -118,6 +136,25 @@ public class DunningScheduledServiceImpl implements DunningScheduledService {
                     invoice.getInvoiceNumber(), milestoneText, invoice.getCustomer().getEmail(), remaining);
             log.info(sentMsg);
             details.add(sentMsg);
+
+            // ── 3. Auto-Suspend khách hàng nếu quá hạn vượt ngưỡng ───────────
+            if (autoSuspendEnabled && invoice.getDueDate() != null) {
+                long daysOverdue = ChronoUnit.DAYS.between(invoice.getDueDate(), today);
+                Customer customer = invoice.getCustomer();
+                if (daysOverdue >= suspendThresholdDays
+                        && customer.getStatus() == CustomerStatus.ACTIVE
+                        && customerRepository != null) {
+                    customer.setStatus(CustomerStatus.SUSPENDED);
+                    customerRepository.save(customer);
+                    suspendedCount++;
+                    recordAutoSuspendActivity(customer, invoice, daysOverdue);
+                    String suspendMsg = String.format(
+                            "Khách hàng %s tự động chuyển sang SUSPENDED do hóa đơn %s quá hạn %d ngày",
+                            customer.getName(), invoice.getInvoiceNumber(), daysOverdue);
+                    log.warn(suspendMsg);
+                    details.add(suspendMsg);
+                }
+            }
         }
 
         return DunningBatchResult.builder()
@@ -125,8 +162,42 @@ public class DunningScheduledServiceImpl implements DunningScheduledService {
                 .overdueInvoicesCount(overdueCount)
                 .reminderEmailsSentCount(reminderSentCount)
                 .skippedDueToAntiSpamCount(skippedCount)
+                .suspendedCustomersCount(suspendedCount)
                 .details(details)
                 .build();
+    }
+
+    private boolean isAutoSuspendEnabled() {
+        if (systemSettingRepository == null) {
+            return false;
+        }
+        SystemSetting setting = systemSettingRepository.findFirstByOrderByIdAsc().orElse(null);
+        return setting != null && Boolean.TRUE.equals(setting.getAutoSuspend());
+    }
+
+    private void recordAutoSuspendActivity(Customer customer, Invoice invoice, long daysOverdue) {
+        try {
+            User actor = invoice.getCreatedBy();
+            if (actor == null) {
+                actor = userRepository.findAll().stream().findFirst().orElse(null);
+            }
+            if (actor != null) {
+                CustomerActivity activity = CustomerActivity.builder()
+                        .customer(customer)
+                        .user(actor)
+                        .action("AUTO_SUSPENDED_OVERDUE")
+                        .notes(String.format("Hệ thống tự động tạm khóa khách hàng do hóa đơn %s quá hạn %d ngày.",
+                                invoice.getInvoiceNumber(), daysOverdue))
+                        .build();
+                customerActivityRepository.save(activity);
+            }
+            if (auditLogService != null) {
+                auditLogService.logAction("Customer", customer.getId().toString(), "AUTO_SUSPEND",
+                        CustomerStatus.ACTIVE.name(), CustomerStatus.SUSPENDED.name(), actor);
+            }
+        } catch (Exception e) {
+            log.warn("Không thể ghi log Auto-Suspend cho khách hàng {}: {}", customer.getName(), e.getMessage());
+        }
     }
 
     private String getMilestoneText(LocalDate dueDate, LocalDate today) {

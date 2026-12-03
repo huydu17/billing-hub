@@ -10,14 +10,21 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.java.b2bsystem.dto.request.PaymentCreateRequest;
 import vn.java.b2bsystem.dto.response.PaymentResponse;
 import vn.java.b2bsystem.dtomapper.PaymentDTOMapper;
+import vn.java.b2bsystem.entity.Customer;
+import vn.java.b2bsystem.entity.CustomerActivity;
 import vn.java.b2bsystem.entity.Invoice;
 import vn.java.b2bsystem.entity.Payment;
 import vn.java.b2bsystem.entity.User;
+import vn.java.b2bsystem.enumeration.CustomerStatus;
 import vn.java.b2bsystem.enumeration.InvoiceStatus;
 import vn.java.b2bsystem.enumeration.PaymentStatus;
+import vn.java.b2bsystem.enumeration.SubscriptionStatus;
 import vn.java.b2bsystem.exception.ApiException;
+import vn.java.b2bsystem.repository.CustomerActivityRepository;
+import vn.java.b2bsystem.repository.CustomerRepository;
 import vn.java.b2bsystem.repository.InvoiceRepository;
 import vn.java.b2bsystem.repository.PaymentRepository;
+import vn.java.b2bsystem.repository.SubscriptionRepository;
 import vn.java.b2bsystem.service.AuditLogService;
 import vn.java.b2bsystem.service.PaymentService;
 
@@ -34,6 +41,9 @@ public class PaymentServiceImpl implements PaymentService {
 
     private final PaymentRepository paymentRepository;
     private final InvoiceRepository invoiceRepository;
+    private final CustomerRepository customerRepository;
+    private final SubscriptionRepository subscriptionRepository;
+    private final CustomerActivityRepository customerActivityRepository;
     private final AuditLogService auditLogService;
 
     @Override
@@ -82,6 +92,7 @@ public class PaymentServiceImpl implements PaymentService {
             invoiceRepository.save(invoice);
             log.info("Hóa đơn {} đã được thanh toán hoàn tất (Tổng trả: {} VNĐ) và tự động chuyển sang trạng thái PAID.",
                     invoice.getInvoiceNumber(), totalPaidNow);
+            reactivateCustomerIfEligible(invoice.getCustomer(), authenticatedUser, invoice.getInvoiceNumber());
         }
 
         log.info("Phiếu thu {} VNĐ cho hóa đơn {} đã được ghi nhận bởi {}", 
@@ -91,6 +102,31 @@ public class PaymentServiceImpl implements PaymentService {
                 form.getAmount().toPlainString() + " VNĐ cho HĐ " + invoice.getInvoiceNumber(), authenticatedUser);
 
         return PaymentDTOMapper.fromPayment(savedPayment);
+    }
+
+    private void reactivateCustomerIfEligible(Customer customer, User actor, String invoiceNumber) {
+        if (customer == null || customer.getStatus() != CustomerStatus.SUSPENDED
+                || customerRepository == null || subscriptionRepository == null) {
+            return;
+        }
+        boolean hasOtherOverdue = invoiceRepository.existsByCustomerIdAndStatus(customer.getId(), InvoiceStatus.OVERDUE);
+        long activeSubs = subscriptionRepository.countByCustomerIdAndStatus(customer.getId(), SubscriptionStatus.ACTIVE);
+        if (!hasOtherOverdue && activeSubs > 0) {
+            customer.setStatus(CustomerStatus.ACTIVE);
+            customerRepository.save(customer);
+            log.info("Khách hàng {} đã được tự động khôi phục trạng thái ACTIVE sau khi thanh toán hóa đơn {}.",
+                    customer.getName(), invoiceNumber);
+            if (customerActivityRepository != null && actor != null) {
+                customerActivityRepository.save(CustomerActivity.builder()
+                        .customer(customer)
+                        .user(actor)
+                        .action("AUTO_REACTIVATED_PAID")
+                        .notes("Hệ thống tự động khôi phục trạng thái ACTIVE sau khi thanh toán đủ hóa đơn " + invoiceNumber)
+                        .build());
+            }
+            auditLogService.logAction("Customer", customer.getId().toString(), "AUTO_REACTIVATE",
+                    CustomerStatus.SUSPENDED.name(), CustomerStatus.ACTIVE.name(), actor);
+        }
     }
 
     @Override

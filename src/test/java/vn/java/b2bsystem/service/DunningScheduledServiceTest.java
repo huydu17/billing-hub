@@ -10,13 +10,17 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import vn.java.b2bsystem.dto.response.DunningBatchResult;
 import vn.java.b2bsystem.entity.Customer;
 import vn.java.b2bsystem.entity.Invoice;
+import vn.java.b2bsystem.entity.SystemSetting;
 import vn.java.b2bsystem.entity.User;
+import vn.java.b2bsystem.enumeration.CustomerStatus;
 import vn.java.b2bsystem.enumeration.CustomerType;
 import vn.java.b2bsystem.enumeration.InvoiceStatus;
 import vn.java.b2bsystem.enumeration.PaymentStatus;
 import vn.java.b2bsystem.repository.CustomerActivityRepository;
+import vn.java.b2bsystem.repository.CustomerRepository;
 import vn.java.b2bsystem.repository.InvoiceRepository;
 import vn.java.b2bsystem.repository.PaymentRepository;
+import vn.java.b2bsystem.repository.SystemSettingRepository;
 import vn.java.b2bsystem.repository.UserRepository;
 import vn.java.b2bsystem.service.implementation.DunningScheduledServiceImpl;
 
@@ -25,6 +29,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -42,6 +47,12 @@ public class DunningScheduledServiceTest {
 
     @Mock
     private CustomerActivityRepository customerActivityRepository;
+
+    @Mock
+    private CustomerRepository customerRepository;
+
+    @Mock
+    private SystemSettingRepository systemSettingRepository;
 
     @Mock
     private UserRepository userRepository;
@@ -190,5 +201,43 @@ public class DunningScheduledServiceTest {
 
         assertEquals(0, result.getReminderEmailsSentCount());
         verify(emailService, never()).sendInvoiceReminderEmail(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Auto-Suspend: Tự động khóa khách hàng ACTIVE khi hóa đơn quá hạn >= 7 ngày và autoSuspend=true")
+    void testAutoSuspendCustomer_WhenOverdue7Days() {
+        LocalDate today = LocalDate.now();
+        Customer activeCustomer = Customer.builder()
+                .id(20L)
+                .name("Công ty Quá Hạn")
+                .email("debt@overdue.vn")
+                .status(CustomerStatus.ACTIVE)
+                .type(CustomerType.ENTERPRISE)
+                .build();
+
+        Invoice overdue7Days = Invoice.builder()
+                .id(5L)
+                .invoiceNumber("INV-202610-0005")
+                .customer(activeCustomer)
+                .totalAmount(new BigDecimal("10000000"))
+                .status(InvoiceStatus.OVERDUE)
+                .dueDate(today.minusDays(7))
+                .createdBy(adminUser)
+                .build();
+
+        when(systemSettingRepository.findFirstByOrderByIdAsc())
+                .thenReturn(Optional.of(SystemSetting.builder().autoSuspend(true).build()));
+        when(invoiceRepository.findByStatusAndDueDateLessThan(InvoiceStatus.ISSUED, today))
+                .thenReturn(Collections.emptyList());
+        when(invoiceRepository.findUnpaidInvoicesForDunning())
+                .thenReturn(List.of(overdue7Days));
+        when(paymentRepository.sumAmountByInvoiceIdAndStatus(eq(5L), eq(PaymentStatus.CONFIRMED)))
+                .thenReturn(BigDecimal.ZERO);
+
+        DunningBatchResult result = dunningScheduledService.executeDunningJob();
+
+        assertEquals(1, result.getSuspendedCustomersCount());
+        assertEquals(CustomerStatus.SUSPENDED, activeCustomer.getStatus());
+        verify(customerRepository, times(1)).save(activeCustomer);
     }
 }
