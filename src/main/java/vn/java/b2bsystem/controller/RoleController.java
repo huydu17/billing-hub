@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -25,6 +26,7 @@ public class RoleController {
     private final vn.java.b2bsystem.service.RoleService roleService;
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER')")
     public ResponseEntity<ResponseData<List<RoleResponse>>> getRoles() {
         List<RoleResponse> roles = roleService.getRoles().stream()
                 .map(RoleDTOMapper::fromRole)
@@ -37,6 +39,7 @@ public class RoleController {
     }
 
     @GetMapping("/permissions-matrix")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN')")
     public ResponseEntity<ResponseData<vn.java.b2bsystem.dto.response.PermissionMatrixResponse>> getPermissionMatrix() {
         vn.java.b2bsystem.dto.response.PermissionMatrixResponse matrix = roleService.getPermissionMatrix();
         return ResponseEntity.ok(new ResponseData<>(
@@ -47,6 +50,7 @@ public class RoleController {
     }
 
     @PutMapping("/permissions-matrix")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN')")
     public ResponseEntity<ResponseData<Void>> updatePermissionMatrix(@RequestBody @jakarta.validation.Valid vn.java.b2bsystem.dto.request.UpdatePermissionMatrixRequest request) {
         roleService.updatePermissionMatrix(request);
         return ResponseEntity.ok(new ResponseData<>(

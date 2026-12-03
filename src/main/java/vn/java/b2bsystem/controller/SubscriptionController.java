@@ -5,6 +5,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import vn.java.b2bsystem.dto.request.SubscriptionCreateRequest;
@@ -34,6 +35,7 @@ public class SubscriptionController {
     private final SubscriptionService subscriptionService;
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','SALE') or hasAuthority('CREATE:SUBSCRIPTION')")
     public ResponseEntity<HttpResponse> createSubscription(
             @RequestBody @Valid SubscriptionCreateRequest form,
             Authentication authentication) {
@@ -50,6 +52,7 @@ public class SubscriptionController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','SALE','ACCOUNTANT')")
     public ResponseEntity<HttpResponse> getSubscriptions(
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "10") int size,
@@ -67,6 +70,7 @@ public class SubscriptionController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','SALE','ACCOUNTANT')")
     public ResponseEntity<HttpResponse> getSubscription(@PathVariable("id") Long id) {
         Subscription subscription = subscriptionService.getSubscriptionById(id);
         return ResponseEntity.ok()
@@ -80,6 +84,7 @@ public class SubscriptionController {
     }
 
     @GetMapping("/customer/{customerId}")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','SALE','ACCOUNTANT')")
     public ResponseEntity<HttpResponse> getSubscriptionsByCustomer(@PathVariable("customerId") Long customerId) {
         List<SubscriptionResponse> subscriptions = subscriptionService.getSubscriptionsByCustomer(customerId).stream()
                 .map(SubscriptionDTOMapper::fromSubscription)
@@ -95,6 +100,7 @@ public class SubscriptionController {
     }
 
     @PatchMapping("/{id}/cancel")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','SALE')")
     public ResponseEntity<HttpResponse> cancelSubscription(
             @PathVariable("id") Long id,
             Authentication authentication) {

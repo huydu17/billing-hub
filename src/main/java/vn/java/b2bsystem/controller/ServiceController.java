@@ -5,6 +5,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import vn.java.b2bsystem.dto.request.ServiceCreateRequest;
@@ -35,6 +36,7 @@ public class ServiceController {
     private final CatalogService catalogService;
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER')")
     public ResponseEntity<HttpResponse> createService(@RequestBody @Valid ServiceCreateRequest form) {
         Service service = catalogService.createService(form);
         return ResponseEntity.created(URI.create("/api/v1/services/" + service.getId()))
@@ -48,6 +50,7 @@ public class ServiceController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','SALE','ACCOUNTANT') or hasAuthority('READ:SERVICE')")
     public ResponseEntity<HttpResponse> getServices(
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "10") int size,
@@ -66,6 +69,7 @@ public class ServiceController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','SALE','ACCOUNTANT') or hasAuthority('READ:SERVICE')")
     public ResponseEntity<HttpResponse> getService(@PathVariable("id") Long id) {
         Service service = catalogService.getServiceById(id);
         return ResponseEntity.ok()
@@ -79,6 +83,7 @@ public class ServiceController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER')")
     public ResponseEntity<HttpResponse> updateService(
             @PathVariable("id") Long id,
             @RequestBody @Valid ServiceUpdateRequest form,
@@ -96,6 +101,7 @@ public class ServiceController {
     }
 
     @GetMapping("/{id}/price-history")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','SALE','ACCOUNTANT') or hasAuthority('READ:SERVICE')")
     public ResponseEntity<HttpResponse> getPriceHistory(@PathVariable("id") Long id) {
         List<ServicePriceHistoryResponse> priceHistory = catalogService.getPriceHistory(id).stream()
                 .map(ServiceDTOMapper::fromPriceHistory)

@@ -5,6 +5,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import vn.java.b2bsystem.dto.response.CustomerActivityResponse;
@@ -38,6 +39,7 @@ public class CustomerController {
     private final CustomerService customerService;
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','SALE') or hasAuthority('CREATE:CUSTOMER')")
     public ResponseEntity<HttpResponse> createCustomer(@RequestBody @Valid CustomerCreateRequest form, Authentication authentication) {
         User authenticatedUser = (User) authentication.getPrincipal();
         Customer customer = customerService.createCustomer(form, authenticatedUser);
@@ -52,6 +54,7 @@ public class CustomerController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','SALE','ACCOUNTANT') or hasAuthority('READ:CUSTOMER')")
     public ResponseEntity<HttpResponse> getCustomers(
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "10") int size,
@@ -69,6 +72,7 @@ public class CustomerController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','SALE','ACCOUNTANT') or hasAuthority('READ:CUSTOMER')")
     public ResponseEntity<HttpResponse> getCustomer(@PathVariable("id") Long id) {
         Customer customer = customerService.getCustomerById(id);
         return ResponseEntity.ok()
@@ -82,6 +86,7 @@ public class CustomerController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','SALE') or hasAuthority('UPDATE:CUSTOMER')")
     public ResponseEntity<HttpResponse> updateCustomer(
             @PathVariable("id") Long id,
             @RequestBody @Valid CustomerUpdateRequest form,
@@ -99,6 +104,7 @@ public class CustomerController {
     }
 
     @PatchMapping("/{id}/status")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','SALE') or hasAuthority('UPDATE:CUSTOMER')")
     public ResponseEntity<HttpResponse> updateCustomerStatus(
             @PathVariable("id") Long id,
             @RequestParam("status") CustomerStatus status,
@@ -116,6 +122,7 @@ public class CustomerController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','ACCOUNTANT') or hasAuthority('DELETE:CUSTOMER')")
     public ResponseEntity<HttpResponse> deleteCustomer(@PathVariable("id") Long id, Authentication authentication) {
         User authenticatedUser = (User) authentication.getPrincipal();
         customerService.deleteCustomer(id, authenticatedUser);
@@ -129,6 +136,7 @@ public class CustomerController {
     }
 
     @GetMapping("/{id}/activities")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','SALE','ACCOUNTANT') or hasAuthority('READ:CUSTOMER')")
     public ResponseEntity<HttpResponse> getCustomerActivities(@PathVariable("id") Long id) {
         List<CustomerActivityResponse> activities = customerService.getCustomerActivities(id).stream()
                 .map(CustomerDTOMapper::fromActivity)
@@ -144,6 +152,7 @@ public class CustomerController {
     }
 
     @GetMapping("/activities/all")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','SALE','ACCOUNTANT') or hasAuthority('READ:CUSTOMER')")
     public ResponseEntity<HttpResponse> getAllCustomerActivities(
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "20") int size) {
@@ -160,6 +169,7 @@ public class CustomerController {
     }
 
     @PostMapping("/{id}/activities")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','SALE') or hasAuthority('CREATE:CUSTOMER')")
     public ResponseEntity<HttpResponse> createCustomerActivity(
             @PathVariable("id") Long id,
             @RequestBody @Valid CustomerActivityRequest request,

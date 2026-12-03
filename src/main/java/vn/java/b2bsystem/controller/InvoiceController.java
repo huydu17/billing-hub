@@ -9,6 +9,7 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import vn.java.b2bsystem.dto.request.InvoiceCreateRequest;
@@ -44,6 +45,7 @@ public class InvoiceController {
     private final InvoicePdfService invoicePdfService;
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','ACCOUNTANT') or hasAuthority('ISSUE:INVOICE')")
     public ResponseEntity<HttpResponse> createInvoice(
             @RequestBody @Valid InvoiceCreateRequest form,
             Authentication authentication) {
@@ -60,6 +62,7 @@ public class InvoiceController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','SALE','ACCOUNTANT') or hasAuthority('READ:INVOICE')")
     public ResponseEntity<HttpResponse> getInvoices(
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "10") int size,
@@ -77,6 +80,7 @@ public class InvoiceController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','SALE','ACCOUNTANT') or hasAuthority('READ:INVOICE')")
     public ResponseEntity<HttpResponse> getInvoice(@PathVariable("id") Long id) {
         InvoiceResponse invoice = invoiceService.getInvoiceById(id);
         return ResponseEntity.ok()
@@ -90,6 +94,7 @@ public class InvoiceController {
     }
 
     @PatchMapping("/{id}/issue")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','ACCOUNTANT') or hasAuthority('ISSUE:INVOICE')")
     public ResponseEntity<HttpResponse> issueInvoice(
             @PathVariable("id") Long id,
             Authentication authentication) {
@@ -106,6 +111,7 @@ public class InvoiceController {
     }
 
     @PatchMapping("/{id}/cancel")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','ACCOUNTANT')")
     public ResponseEntity<HttpResponse> cancelInvoice(
             @PathVariable("id") Long id,
             Authentication authentication) {
@@ -122,6 +128,7 @@ public class InvoiceController {
     }
 
     @GetMapping("/debt-report")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','SALE','ACCOUNTANT') or hasAuthority('READ:INVOICE')")
     public ResponseEntity<HttpResponse> getDebtReport() {
         return ResponseEntity.ok()
                 .body(HttpResponse.builder()
@@ -134,6 +141,7 @@ public class InvoiceController {
     }
 
     @PostMapping("/customer/{customerId}/send-reminder")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','ACCOUNTANT')")
     public ResponseEntity<HttpResponse> sendDebtReminder(
             @PathVariable("customerId") Long customerId,
             Authentication authentication) {
@@ -149,6 +157,7 @@ public class InvoiceController {
     }
 
     @PostMapping("/trigger-dunning-job")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','ACCOUNTANT')")
     public ResponseEntity<HttpResponse> triggerDunningJob() {
         DunningBatchResult result = dunningScheduledService.executeDunningJob();
         return ResponseEntity.ok()
@@ -162,6 +171,7 @@ public class InvoiceController {
     }
 
     @PostMapping("/trigger-auto-billing")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','ACCOUNTANT') or hasAuthority('ISSUE:INVOICE')")
     public ResponseEntity<HttpResponse> triggerAutoBilling(
             @RequestParam(value = "autoIssue", defaultValue = "false") boolean autoIssue,
             @RequestParam(value = "asOfDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOfDate,
@@ -181,6 +191,7 @@ public class InvoiceController {
     }
 
     @GetMapping("/{id}/pdf")
+    @PreAuthorize("hasAnyRole('ADMIN','SYSADMIN','MANAGER','SALE','ACCOUNTANT') or hasAuthority('READ:INVOICE')")
     public ResponseEntity<byte[]> downloadInvoicePdf(@PathVariable("id") Long id) {
         InvoiceResponse invoice = invoiceService.getInvoiceById(id);
         byte[] pdfBytes = invoicePdfService.generateInvoicePdf(id);
