@@ -19,6 +19,7 @@ import vn.java.b2bsystem.exception.ApiException;
 import vn.java.b2bsystem.repository.*;
 import vn.java.b2bsystem.service.AuditLogService;
 import vn.java.b2bsystem.service.EmailService;
+import vn.java.b2bsystem.service.InvoicePdfService;
 import vn.java.b2bsystem.service.InvoiceService;
 
 import java.math.BigDecimal;
@@ -45,7 +46,9 @@ public class InvoiceServiceImpl implements InvoiceService {
     private final SubscriptionRepository subscriptionRepository;
     private final ServiceRepository serviceRepository;
     private final PaymentRepository paymentRepository;
+    private final SystemSettingRepository systemSettingRepository;
     private final EmailService emailService;
+    private final InvoicePdfService invoicePdfService;
     private final AuditLogService auditLogService;
 
     @Override
@@ -176,7 +179,39 @@ public class InvoiceServiceImpl implements InvoiceService {
         Invoice updated = invoiceRepository.save(invoice);
         log.info("Hóa đơn {} đã được phát hành chính thức bởi {}", updated.getInvoiceNumber(), authenticatedUser.getEmail());
         auditLogService.logAction("Invoice", updated.getId().toString(), "ISSUE", InvoiceStatus.DRAFT.name(), InvoiceStatus.ISSUED.name(), authenticatedUser);
+
+        // Tự động render PDF & gửi email báo cước khi phát hành hóa đơn (nếu bật autoSendEmail)
+        sendIssuedInvoiceNotification(updated);
+
         return InvoiceDTOMapper.fromInvoice(updated);
+    }
+
+    private void sendIssuedInvoiceNotification(Invoice invoice) {
+        if (invoice.getCustomer() == null || invoice.getCustomer().getEmail() == null
+                || invoice.getCustomer().getEmail().isBlank()) {
+            return;
+        }
+        if (emailService == null || invoicePdfService == null) {
+            return;
+        }
+        boolean autoSendEmail = true;
+        if (systemSettingRepository != null) {
+            SystemSetting setting = systemSettingRepository.findFirstByOrderByIdAsc().orElse(null);
+            if (setting != null && Boolean.FALSE.equals(setting.getAutoSendEmail())) {
+                autoSendEmail = false;
+            }
+        }
+        if (!autoSendEmail) {
+            log.info("Tự động gửi email đang tắt trong SystemSetting — bỏ qua gửi email hóa đơn {}", invoice.getInvoiceNumber());
+            return;
+        }
+        try {
+            byte[] pdfBytes = invoicePdfService.generateInvoicePdf(invoice);
+            emailService.sendInvoiceIssuedEmail(invoice, pdfBytes);
+        } catch (Exception ex) {
+            log.warn("Phát hành hóa đơn {} thành công nhưng gửi email kèm PDF thất bại: {}",
+                    invoice.getInvoiceNumber(), ex.getMessage());
+        }
     }
 
     @Override

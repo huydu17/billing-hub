@@ -32,7 +32,8 @@ public class CorsConfig {
                 "Origin", "Access-Control-Request-Method", "Access-Control-Request-Headers"
         ));
         configuration.setExposedHeaders(List.of(
-                "Authorization", "Content-Type", "Access-Control-Allow-Origin", "Access-Control-Allow-Credentials"
+                "Authorization", "Content-Type", "Content-Disposition",
+                "Access-Control-Allow-Origin", "Access-Control-Allow-Credentials"
         ));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);

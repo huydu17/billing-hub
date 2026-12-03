@@ -1,15 +1,22 @@
 package vn.java.b2bsystem.service.implementation;
 
+import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import vn.java.b2bsystem.entity.Invoice;
 import vn.java.b2bsystem.entity.SystemSetting;
 import vn.java.b2bsystem.repository.SystemSettingRepository;
 import vn.java.b2bsystem.service.EmailService;
+
+import java.text.DecimalFormat;
+import java.time.format.DateTimeFormatter;
 
 @Service
 @RequiredArgsConstructor
@@ -19,8 +26,11 @@ public class EmailServiceImpl implements EmailService {
     private final JavaMailSender mailSender;
     private final SystemSettingRepository systemSettingRepository;
 
-    @Value("${spring.mail.username}")
+    @Value("${spring.mail.username:}")
     private String fromEmail;
+
+    @Value("${application.client.url:http://localhost:5173}")
+    private String clientUrl;
 
     @Override
     @Async
@@ -164,7 +174,92 @@ public class EmailServiceImpl implements EmailService {
         sendEmail(email, subject, messageBody, "NHẮC NỢ HÓA ĐƠN " + invoiceNumber);
     }
 
+    @Override
+    @Async
+    public void sendInvoiceIssuedEmail(Invoice invoice, byte[] pdfAttachment) {
+        if (invoice == null || invoice.getCustomer() == null
+                || invoice.getCustomer().getEmail() == null || invoice.getCustomer().getEmail().isBlank()) {
+            log.warn("Không thể gửi email phát hành hóa đơn vì khách hàng chưa có email.");
+            return;
+        }
+
+        String toEmail = invoice.getCustomer().getEmail();
+        String invoiceNumber = invoice.getInvoiceNumber();
+        String customerName = invoice.getCustomer().getName() != null ? invoice.getCustomer().getName() : "Quý khách";
+        String totalFormatted = new DecimalFormat("#,###").format(invoice.getTotalAmount());
+        String dueDateStr = invoice.getDueDate() != null
+                ? invoice.getDueDate().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                : "-";
+
+        SystemSetting setting = systemSettingRepository.findFirstByOrderByIdAsc().orElse(null);
+        String companyName = (setting != null && setting.getCompanyName() != null)
+                ? setting.getCompanyName()
+                : "CÔNG TY TNHH CÔNG NGHỆ BILLINGHUB VIỆT NAM";
+        String bankAccount = (setting != null && setting.getBankAccount() != null)
+                ? setting.getBankAccount()
+                : "0123456789";
+        String bankName = (setting != null && setting.getBankName() != null)
+                ? setting.getBankName()
+                : "Ngân hàng TMCP Ngoại thương Việt Nam (Vietcombank)";
+
+        String subject = String.format("BillingHub - Thông báo phát hành hóa đơn %s (Kỳ %s)",
+                invoiceNumber, invoice.getBillingPeriod());
+
+        String invoiceDetailUrl = clientUrl + "/billing/invoices/" + invoice.getId();
+        String htmlBody = String.format(
+                "<div style='font-family: Arial, sans-serif; color: #262626; line-height: 1.6; max-width: 640px; margin: 0 auto;'>" +
+                "<h2 style='color: #1890ff; border-bottom: 2px solid #1890ff; padding-bottom: 8px;'>THÔNG BÁO PHÁT HÀNH HÓA ĐƠN DỊCH VỤ</h2>" +
+                "<p>Kính gửi <strong>%s</strong>,</p>" +
+                "<p>Hệ thống BillingHub trân trọng thông báo hóa đơn cước phí dịch vụ của Quý khách đã được phát hành với thông tin chi tiết như sau:</p>" +
+                "<table style='width: 100%%; border-collapse: collapse; margin: 16px 0;'>" +
+                "<tr><td style='padding: 8px; border: 1px solid #e8e8e8; background: #fafafa;'><strong>Số hóa đơn</strong></td><td style='padding: 8px; border: 1px solid #e8e8e8; color: #1890ff;'><strong>%s</strong></td></tr>" +
+                "<tr><td style='padding: 8px; border: 1px solid #e8e8e8; background: #fafafa;'><strong>Kỳ cước</strong></td><td style='padding: 8px; border: 1px solid #e8e8e8;'>%s</td></tr>" +
+                "<tr><td style='padding: 8px; border: 1px solid #e8e8e8; background: #fafafa;'><strong>Tổng tiền thanh toán</strong></td><td style='padding: 8px; border: 1px solid #e8e8e8; color: #cf1322;'><strong>%s VNĐ</strong></td></tr>" +
+                "<tr><td style='padding: 8px; border: 1px solid #e8e8e8; background: #fafafa;'><strong>Hạn thanh toán</strong></td><td style='padding: 8px; border: 1px solid #e8e8e8;'><strong>%s</strong></td></tr>" +
+                "</table>" +
+                "<div style='background: #f0f5ff; border: 1px solid #adc6ff; border-radius: 6px; padding: 12px; margin: 16px 0;'>" +
+                "<strong>Thông tin thanh toán chuyển khoản:</strong><br/>" +
+                "Đơn vị thụ hưởng: <strong>%s</strong><br/>" +
+                "Số tài khoản: <strong>%s</strong> — %s<br/>" +
+                "Nội dung chuyển khoản: <strong>TT %s</strong>" +
+                "</div>" +
+                "<p>Bản hóa đơn chi tiết định dạng PDF đã được đính kèm trong email này. Quý khách cũng có thể xem trực tuyến tại: <a href='%s'>%s</a></p>" +
+                "<p style='color: #8c8c8c; font-size: 12px; margin-top: 24px;'>Trân trọng cảm ơn sự hợp tác của Quý khách,<br/>Phòng Kế toán &amp; Quản lý Cước — %s</p>" +
+                "</div>",
+                customerName, invoiceNumber, invoice.getBillingPeriod(), totalFormatted, dueDateStr,
+                companyName, bankAccount, bankName, invoiceNumber, invoiceDetailUrl, invoiceDetailUrl, companyName
+        );
+
+        if (fromEmail == null || fromEmail.isBlank()) {
+            log.info("[DEV MAIL SKIPPED - chưa cấu hình MAIL_USERNAME] Email phát hành hóa đơn {} (+ PDF {} bytes) tới {}",
+                    invoiceNumber, pdfAttachment != null ? pdfAttachment.length : 0, toEmail);
+            return;
+        }
+
+        try {
+            MimeMessage mimeMessage = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "UTF-8");
+            helper.setFrom(fromEmail);
+            helper.setTo(toEmail);
+            helper.setSubject(subject);
+            helper.setText(htmlBody, true);
+
+            if (pdfAttachment != null && pdfAttachment.length > 0) {
+                helper.addAttachment("Hoa_don_" + invoiceNumber + ".pdf", new ByteArrayResource(pdfAttachment), "application/pdf");
+            }
+
+            mailSender.send(mimeMessage);
+            log.info("Email [PHÁT HÀNH HÓA ĐƠN {} + PDF] đã được gửi thành công tới: {}", invoiceNumber, toEmail);
+        } catch (Exception exception) {
+            log.error("Không thể gửi email phát hành hóa đơn {} tới {}: {}", invoiceNumber, toEmail, exception.getMessage());
+        }
+    }
+
     private void sendEmail(String toEmail, String subject, String body, String type) {
+        if (fromEmail == null || fromEmail.isBlank()) {
+            log.info("[DEV MAIL SKIPPED - chưa cấu hình MAIL_USERNAME] Email [{}] tới {}: {}", type, toEmail, subject);
+            return;
+        }
         try {
             SimpleMailMessage message = new SimpleMailMessage();
             message.setFrom(fromEmail);

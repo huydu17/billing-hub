@@ -42,6 +42,14 @@ public class InvoiceServiceTest {
     @Mock
     private ServiceRepository serviceRepository;
     @Mock
+    private PaymentRepository paymentRepository;
+    @Mock
+    private SystemSettingRepository systemSettingRepository;
+    @Mock
+    private EmailService emailService;
+    @Mock
+    private InvoicePdfService invoicePdfService;
+    @Mock
     private AuditLogService auditLogService;
 
     @InjectMocks
@@ -126,12 +134,18 @@ public class InvoiceServiceTest {
 
         when(invoiceRepository.findById(100L)).thenReturn(Optional.of(invoice));
         when(invoiceRepository.save(any(Invoice.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(systemSettingRepository.findFirstByOrderByIdAsc()).thenReturn(Optional.of(
+                SystemSetting.builder().autoSendEmail(true).build()
+        ));
+        when(invoicePdfService.generateInvoicePdf(any(Invoice.class))).thenReturn(new byte[]{1, 2, 3});
 
         InvoiceResponse response = invoiceService.issueInvoice(100L, adminUser);
 
         assertNotNull(response);
         assertEquals(InvoiceStatus.ISSUED, response.getStatus());
         assertEquals(LocalDate.now(), response.getIssueDate());
+        verify(invoicePdfService, times(1)).generateInvoicePdf(any(Invoice.class));
+        verify(emailService, times(1)).sendInvoiceIssuedEmail(any(Invoice.class), any(byte[].class));
     }
 
     @Test

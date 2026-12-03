@@ -18,6 +18,8 @@ import java.util.Optional;
 public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
     Optional<Invoice> findByInvoiceNumber(String invoiceNumber);
 
+    boolean existsBySubscriptionIdAndBillingPeriod(Long subscriptionId, String billingPeriod);
+
     Page<Invoice> findByStatus(InvoiceStatus status, Pageable pageable);
 
     Page<Invoice> findByCustomerId(Long customerId, Pageable pageable);

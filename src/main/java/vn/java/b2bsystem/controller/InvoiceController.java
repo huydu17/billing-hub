@@ -4,19 +4,28 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import vn.java.b2bsystem.dto.request.InvoiceCreateRequest;
+import vn.java.b2bsystem.dto.response.AutoBillingBatchResult;
 import vn.java.b2bsystem.dto.response.DunningBatchResult;
 import vn.java.b2bsystem.dto.response.HttpResponse;
 import vn.java.b2bsystem.dto.response.InvoiceResponse;
 import vn.java.b2bsystem.entity.User;
 import vn.java.b2bsystem.enumeration.InvoiceStatus;
+import vn.java.b2bsystem.service.AutoBillingService;
 import vn.java.b2bsystem.service.DunningScheduledService;
+import vn.java.b2bsystem.service.InvoicePdfService;
 import vn.java.b2bsystem.service.InvoiceService;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 
 import static java.time.LocalDateTime.now;
 import static java.util.Map.of;
@@ -31,6 +40,8 @@ public class InvoiceController {
 
     private final InvoiceService invoiceService;
     private final DunningScheduledService dunningScheduledService;
+    private final AutoBillingService autoBillingService;
+    private final InvoicePdfService invoicePdfService;
 
     @PostMapping
     public ResponseEntity<HttpResponse> createInvoice(
@@ -148,5 +159,42 @@ public class InvoiceController {
                         .status(OK)
                         .statusCode(OK.value())
                         .build());
+    }
+
+    @PostMapping("/trigger-auto-billing")
+    public ResponseEntity<HttpResponse> triggerAutoBilling(
+            @RequestParam(value = "autoIssue", defaultValue = "false") boolean autoIssue,
+            @RequestParam(value = "asOfDate", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOfDate,
+            Authentication authentication) {
+        User authenticatedUser = authentication != null && authentication.getPrincipal() instanceof User
+                ? (User) authentication.getPrincipal()
+                : null;
+        AutoBillingBatchResult result = autoBillingService.executeAutoBilling(asOfDate, autoIssue, authenticatedUser);
+        return ResponseEntity.ok()
+                .body(HttpResponse.builder()
+                        .timeStamp(now().toString())
+                        .data(of("billingResult", result))
+                        .message("Kích hoạt tiến trình chốt cước tự động thành công")
+                        .status(OK)
+                        .statusCode(OK.value())
+                        .build());
+    }
+
+    @GetMapping("/{id}/pdf")
+    public ResponseEntity<byte[]> downloadInvoicePdf(@PathVariable("id") Long id) {
+        InvoiceResponse invoice = invoiceService.getInvoiceById(id);
+        byte[] pdfBytes = invoicePdfService.generateInvoicePdf(id);
+        String filename = "Hoa_don_" + invoice.getInvoiceNumber() + ".pdf";
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_PDF);
+        headers.setContentDisposition(ContentDisposition.attachment()
+                .filename(filename, StandardCharsets.UTF_8)
+                .build());
+        headers.setContentLength(pdfBytes.length);
+
+        return ResponseEntity.ok()
+                .headers(headers)
+                .body(pdfBytes);
     }
 }

@@ -7,6 +7,7 @@ import org.springframework.stereotype.Repository;
 import vn.java.b2bsystem.entity.Subscription;
 import vn.java.b2bsystem.enumeration.SubscriptionStatus;
 
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 
@@ -15,5 +16,6 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
     Collection<Subscription> findByCustomerId(Long customerId);
     List<Subscription> findByCustomerIdOrderByCreatedAtDesc(Long customerId);
     Page<Subscription> findByStatus(SubscriptionStatus status, Pageable pageable);
+    List<Subscription> findByStatusAndNextBillDateLessThanEqual(SubscriptionStatus status, LocalDate date);
     long countByStatus(SubscriptionStatus status);
 }
