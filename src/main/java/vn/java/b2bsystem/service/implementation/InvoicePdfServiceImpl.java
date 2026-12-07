@@ -44,13 +44,14 @@ import java.util.Locale;
 public class InvoicePdfServiceImpl implements InvoicePdfService {
 
     private static final Color PRIMARY_BLUE = new Color(24, 144, 255);
+    private static final Color HEADER_LIGHT_BLUE = new Color(240, 245, 255);
     private static final Color DARK_TEXT = new Color(38, 38, 38);
     private static final Color MUTED_TEXT = new Color(115, 115, 115);
-    private static final Color LIGHT_BG = new Color(245, 248, 255);
-    private static final Color ZEBRA_BG = new Color(250, 250, 250);
-    private static final Color BORDER_GRAY = new Color(225, 229, 235);
-    private static final Color ACCENT_RED = new Color(207, 19, 34);
-    private static final Color ACCENT_GREEN = new Color(56, 158, 13);
+    private static final Color LIGHT_BG = new Color(250, 250, 250);
+    private static final Color BORDER_GRAY = new Color(232, 232, 232);
+    private static final Color ROW_DIVIDER = new Color(240, 240, 240);
+    private static final Color ACCENT_RED = new Color(245, 34, 45);
+    private static final Color ACCENT_GREEN = new Color(82, 196, 26);
 
     private static final DateTimeFormatter VN_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
@@ -112,111 +113,117 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
             Font boldFont = new Font(boldBase, 9.5f, Font.NORMAL, DARK_TEXT);
             Font normalFont = new Font(regularBase, 9.5f, Font.NORMAL, DARK_TEXT);
             Font mutedFont = new Font(regularBase, 8.5f, Font.NORMAL, MUTED_TEXT);
-            Font tableHeaderFont = new Font(boldBase, 9.5f, Font.NORMAL, Color.WHITE);
+            Font tableHeaderFont = new Font(boldBase, 9.5f, Font.NORMAL, DARK_TEXT);
             Font totalLabelFont = new Font(boldBase, 11, Font.NORMAL, DARK_TEXT);
-            Font totalValueFont = new Font(boldBase, 12.5f, Font.NORMAL, ACCENT_RED);
+            Font totalValueFont = new Font(boldBase, 13, Font.NORMAL, ACCENT_RED);
 
-            // 1. Header: Company Info & Invoice Metadata
+            // 1. Header: Company Info & Invoice Metadata (đồng bộ 1-1 với InvoiceDetail.tsx)
             PdfPTable headerTable = new PdfPTable(new float[]{1.25f, 1.0f});
             headerTable.setWidthPercentage(100);
             headerTable.setSpacingAfter(14f);
 
             PdfPCell companyCell = noBorderCell();
-            companyCell.addElement(new Paragraph("BILLING HUB", brandFont));
-            String companyName = setting != null && setting.getCompanyName() != null
+            Paragraph brandP = new Paragraph("BILLING HUB", brandFont);
+            brandP.setSpacingAfter(4f);
+            companyCell.addElement(brandP);
+
+            String companyName = setting != null && setting.getCompanyName() != null && !setting.getCompanyName().isBlank()
                     ? setting.getCompanyName()
-                    : "CÔNG TY TNHH CÔNG NGHỆ BILLINGHUB VIỆT NAM";
-            String companyAddress = setting != null && setting.getAddress() != null
+                    : "TỔNG CÔNG TY DỊCH VỤ VIỄN THÔNG & ĐIỆN TOÁN";
+            String companyAddress = setting != null && setting.getAddress() != null && !setting.getAddress().isBlank()
                     ? setting.getAddress()
-                    : "Hà Nội, Việt Nam";
-            String companyTax = setting != null && setting.getTaxCode() != null
+                    : "Tòa nhà Công nghệ số, Quận Cầu Giấy, Hà Nội";
+            String companyTax = setting != null && setting.getTaxCode() != null && !setting.getTaxCode().isBlank()
                     ? setting.getTaxCode()
                     : "0101234567";
-            String companyPhone = setting != null && setting.getPhone() != null
+            String companyPhone = setting != null && setting.getPhone() != null && !setting.getPhone().isBlank()
                     ? setting.getPhone()
                     : "1800 1260";
-            String companyEmail = setting != null && setting.getEmail() != null
-                    ? setting.getEmail()
-                    : "support@billinghub.vn";
 
             Paragraph compInfo = new Paragraph();
-            compInfo.setSpacingBefore(4f);
-            compInfo.setLeading(13.5f);
+            compInfo.setLeading(14.5f);
             compInfo.add(new Chunk(companyName + "\n", boldFont));
-            compInfo.add(new Chunk("MST: " + companyTax + "\n", mutedFont));
-            compInfo.add(new Chunk("Địa chỉ: " + companyAddress + "\n", mutedFont));
-            compInfo.add(new Chunk("Hotline: " + companyPhone + " | Email: " + companyEmail, mutedFont));
+            compInfo.add(new Chunk(companyAddress + "\n", mutedFont));
+            compInfo.add(new Chunk("Hotline hỗ trợ: " + companyPhone + "\n", mutedFont));
+            compInfo.add(new Chunk("Mã số thuế: " + companyTax, mutedFont));
             companyCell.addElement(compInfo);
 
             PdfPCell metaCell = noBorderCell();
             metaCell.setHorizontalAlignment(Element.ALIGN_RIGHT);
             Paragraph titleP = new Paragraph("HÓA ĐƠN CƯỚC PHÍ DỊCH VỤ", titleFont);
             titleP.setAlignment(Element.ALIGN_RIGHT);
+            titleP.setSpacingAfter(6f);
             metaCell.addElement(titleP);
 
             Paragraph metaP = new Paragraph();
             metaP.setAlignment(Element.ALIGN_RIGHT);
-            metaP.setSpacingBefore(6f);
-            metaP.setLeading(14f);
+            metaP.setLeading(15f);
             metaP.add(new Chunk("Số hóa đơn: ", mutedFont));
-            metaP.add(new Chunk(safe(invoice.getInvoiceNumber()) + "\n", new Font(boldBase, 10, Font.NORMAL, PRIMARY_BLUE)));
+            metaP.add(new Chunk(safe(invoice.getInvoiceNumber()) + "\n", new Font(boldBase, 10.5f, Font.NORMAL, PRIMARY_BLUE)));
             metaP.add(new Chunk("Kỳ cước: ", mutedFont));
             metaP.add(new Chunk(safe(invoice.getBillingPeriod()) + "\n", boldFont));
             metaP.add(new Chunk("Ngày phát hành: ", mutedFont));
-            metaP.add(new Chunk(formatDate(invoice.getIssueDate()) + "\n", normalFont));
+            metaP.add(new Chunk(formatDate(invoice.getIssueDate()) + "\n", boldFont));
             metaP.add(new Chunk("Hạn thanh toán: ", mutedFont));
             Font dueFont = invoice.getStatus() == InvoiceStatus.OVERDUE
                     ? new Font(boldBase, 9.5f, Font.NORMAL, ACCENT_RED)
                     : boldFont;
-            metaP.add(new Chunk(formatDate(invoice.getDueDate()) + "\n", dueFont));
-            metaP.add(new Chunk("Trạng thái: ", mutedFont));
-            metaP.add(new Chunk(translateStatus(invoice.getStatus()), statusFont(boldBase, invoice.getStatus())));
+            metaP.add(new Chunk(formatDate(invoice.getDueDate()), dueFont));
             metaCell.addElement(metaP);
 
             headerTable.addCell(companyCell);
             headerTable.addCell(metaCell);
             document.add(headerTable);
 
-            // Divider line
+            // Subtle horizontal divider (giống 1px solid #e8e8e8 trên FE)
             PdfPTable divider = new PdfPTable(1);
             divider.setWidthPercentage(100);
-            divider.setSpacingAfter(14f);
+            divider.setSpacingAfter(16f);
             PdfPCell lineCell = new PdfPCell(new Phrase(""));
             lineCell.setBorder(Rectangle.BOTTOM);
-            lineCell.setBorderColorBottom(PRIMARY_BLUE);
-            lineCell.setBorderWidthBottom(1.5f);
-            lineCell.setFixedHeight(2f);
+            lineCell.setBorderColorBottom(BORDER_GRAY);
+            lineCell.setBorderWidthBottom(0.8f);
+            lineCell.setFixedHeight(1f);
             divider.addCell(lineCell);
             document.add(divider);
 
-            // 2. Customer Info Block
-            Paragraph custTitle = new Paragraph("THÔNG TIN KHÁCH HÀNG", sectionFont);
-            custTitle.setSpacingAfter(6f);
+            // 2. Customer Info Block (3 hàng chuẩn Descriptions của Ant Design)
+            Paragraph custTitle = new Paragraph("THÔNG TIN KHÁCH HÀNG DOANH NGHIỆP", sectionFont);
+            custTitle.setSpacingAfter(8f);
             document.add(custTitle);
 
             Customer customer = invoice.getCustomer();
-            PdfPTable custTable = new PdfPTable(new float[]{1.0f, 2.2f, 1.0f, 1.8f});
+            PdfPTable custTable = new PdfPTable(new float[]{1.1f, 2.0f, 1.0f, 1.5f});
             custTable.setWidthPercentage(100);
-            custTable.setSpacingAfter(16f);
+            custTable.setSpacingAfter(20f);
 
-            addInfoRow(custTable, "Khách hàng:", customer != null ? safe(customer.getName()) : "N/A",
-                    "Điện thoại:", customer != null ? safe(customer.getPhone()) : "-", boldFont, normalFont);
-            addInfoRow(custTable, "Email:", customer != null ? safe(customer.getEmail()) : "-",
-                    "Địa chỉ:", customer != null ? safe(customer.getAddress()) : "-", boldFont, normalFont);
+            // Row 1: Tên khách hàng (full width)
+            custTable.addCell(styledInfoCell("Tên khách hàng", mutedFont, LIGHT_BG, 1));
+            custTable.addCell(styledInfoCell(customer != null ? safe(customer.getName()) : "N/A", boldFont, Color.WHITE, 3));
+            // Row 2: Email | Số điện thoại
+            custTable.addCell(styledInfoCell("Email liên hệ", mutedFont, LIGHT_BG, 1));
+            custTable.addCell(styledInfoCell(
+                    customer != null && customer.getEmail() != null && !customer.getEmail().isBlank() ? customer.getEmail() : "Chưa cập nhật",
+                    normalFont, Color.WHITE, 1));
+            custTable.addCell(styledInfoCell("Số điện thoại", mutedFont, LIGHT_BG, 1));
+            custTable.addCell(styledInfoCell(
+                    customer != null && customer.getPhone() != null && !customer.getPhone().isBlank() ? customer.getPhone() : "Chưa cập nhật",
+                    normalFont, Color.WHITE, 1));
+            // Row 3: Địa chỉ (full width)
+            custTable.addCell(styledInfoCell("Địa chỉ", mutedFont, LIGHT_BG, 1));
+            custTable.addCell(styledInfoCell(
+                    customer != null && customer.getAddress() != null && !customer.getAddress().isBlank() ? customer.getAddress() : "Chưa cập nhật",
+                    normalFont, Color.WHITE, 3));
             document.add(custTable);
 
-            // 3. Invoice Items Table
-            Paragraph itemsTitle = new Paragraph("CHI TIẾT CƯỚC PHÍ / DỊCH VỤ", sectionFont);
-            itemsTitle.setSpacingAfter(6f);
-            document.add(itemsTitle);
-
-            PdfPTable itemsTable = new PdfPTable(new float[]{0.6f, 4.2f, 0.8f, 1.8f, 1.9f});
+            // 3. Invoice Items Table (nền xanh nhạt #f0f5ff + viền dưới xanh dương #1890ff)
+            PdfPTable itemsTable = new PdfPTable(new float[]{0.8f, 4.1f, 1.0f, 1.8f, 1.8f});
             itemsTable.setWidthPercentage(100);
-            itemsTable.setSpacingAfter(14f);
+            itemsTable.setSpacingAfter(18f);
 
             addTableHeader(itemsTable, "STT", Element.ALIGN_CENTER, tableHeaderFont);
-            addTableHeader(itemsTable, "Nội dung cước / Dịch vụ", Element.ALIGN_LEFT, tableHeaderFont);
-            addTableHeader(itemsTable, "SL", Element.ALIGN_CENTER, tableHeaderFont);
+            addTableHeader(itemsTable, "Tên dịch vụ", Element.ALIGN_LEFT, tableHeaderFont);
+            addTableHeader(itemsTable, "Số lượng", Element.ALIGN_CENTER, tableHeaderFont);
             addTableHeader(itemsTable, "Đơn giá (VNĐ)", Element.ALIGN_RIGHT, tableHeaderFont);
             addTableHeader(itemsTable, "Thành tiền (VNĐ)", Element.ALIGN_RIGHT, tableHeaderFont);
 
@@ -224,55 +231,49 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
             if (items != null && !items.isEmpty()) {
                 int idx = 1;
                 for (InvoiceItem item : items) {
-                    Color rowBg = (idx % 2 == 0) ? ZEBRA_BG : Color.WHITE;
-                    addItemCell(itemsTable, String.valueOf(idx++), Element.ALIGN_CENTER, normalFont, rowBg);
-                    String desc = safe(item.getDescription());
-                    if (item.getService() != null && item.getService().getName() != null
-                            && !desc.contains(item.getService().getName())) {
-                        desc = desc + "\n(Gói: " + item.getService().getName() + ")";
-                    }
-                    addItemCell(itemsTable, desc, Element.ALIGN_LEFT, normalFont, rowBg);
+                    addItemCell(itemsTable, String.valueOf(idx++), Element.ALIGN_CENTER, mutedFont);
+                    String serviceTitle = (item.getService() != null && item.getService().getName() != null && !item.getService().getName().isBlank())
+                            ? item.getService().getName()
+                            : safe(item.getDescription());
+                    String serviceDesc = (item.getService() != null && item.getService().getDescription() != null && !item.getService().getDescription().isBlank())
+                            ? item.getService().getDescription()
+                            : null;
+                    addServiceItemCell(itemsTable, serviceTitle, serviceDesc, boldFont, mutedFont);
                     addItemCell(itemsTable, String.valueOf(item.getQuantity() != null ? item.getQuantity() : 1),
-                            Element.ALIGN_CENTER, normalFont, rowBg);
-                    addItemCell(itemsTable, formatCurrency(item.getUnitPrice()), Element.ALIGN_RIGHT, normalFont, rowBg);
-                    addItemCell(itemsTable, formatCurrency(item.getAmount()), Element.ALIGN_RIGHT, boldFont, rowBg);
+                            Element.ALIGN_CENTER, normalFont);
+                    addItemCell(itemsTable, formatCurrency(item.getUnitPrice()) + " đ", Element.ALIGN_RIGHT, normalFont);
+                    addItemCell(itemsTable, formatCurrency(item.getAmount()) + " đ", Element.ALIGN_RIGHT, boldFont);
                 }
             } else {
-                PdfPCell emptyCell = new PdfPCell(new Phrase("Không có chi tiết khoản cước", mutedFont));
+                PdfPCell emptyCell = new PdfPCell(new Phrase("Không có dòng chi tiết", mutedFont));
                 emptyCell.setColspan(5);
                 emptyCell.setHorizontalAlignment(Element.ALIGN_CENTER);
-                emptyCell.setPadding(12f);
-                emptyCell.setBorderColor(BORDER_GRAY);
+                emptyCell.setPadding(14f);
+                emptyCell.setBorder(Rectangle.BOTTOM);
+                emptyCell.setBorderColorBottom(ROW_DIVIDER);
                 itemsTable.addCell(emptyCell);
             }
             document.add(itemsTable);
 
-            // 4. Summary Totals (Right Aligned)
-            PdfPTable summaryWrapper = new PdfPTable(new float[]{1.1f, 1.0f});
+            // 4. Summary Totals (Right Aligned — đồng bộ 1-1 với FE)
+            PdfPTable summaryWrapper = new PdfPTable(new float[]{1.05f, 1.0f});
             summaryWrapper.setWidthPercentage(100);
-            summaryWrapper.setSpacingAfter(18f);
+            summaryWrapper.setSpacingAfter(24f);
 
-            PdfPCell notesCell = noBorderCell();
-            if (invoice.getNotes() != null && !invoice.getNotes().isBlank()) {
-                Paragraph noteP = new Paragraph();
-                noteP.setLeading(13.5f);
-                noteP.add(new Chunk("Ghi chú:\n", boldFont));
-                noteP.add(new Chunk(invoice.getNotes(), mutedFont));
-                notesCell.addElement(noteP);
-            }
-            summaryWrapper.addCell(notesCell);
+            summaryWrapper.addCell(noBorderCell());
 
-            PdfPTable totalsTable = new PdfPTable(new float[]{1.2f, 1.1f});
+            PdfPTable totalsTable = new PdfPTable(new float[]{1.25f, 1.0f});
             totalsTable.setWidthPercentage(100);
-            addTotalRow(totalsTable, "Cộng tiền hàng:", formatCurrency(invoice.getSubtotal()) + " VNĐ", normalFont, normalFont, false);
+            addTotalRow(totalsTable, "Cộng tiền hàng:", formatCurrency(invoice.getSubtotal()) + " đ", mutedFont, normalFont, false);
             if (invoice.getDiscount() != null && invoice.getDiscount().compareTo(BigDecimal.ZERO) > 0) {
-                addTotalRow(totalsTable, "Chiết khấu:", "-" + formatCurrency(invoice.getDiscount()) + " VNĐ",
-                        normalFont, new Font(regularBase, 9.5f, Font.NORMAL, ACCENT_GREEN), false);
+                addTotalRow(totalsTable, "Chiết khấu giảm trừ:", "-" + formatCurrency(invoice.getDiscount()) + " đ",
+                        new Font(regularBase, 9.5f, Font.NORMAL, ACCENT_GREEN),
+                        new Font(regularBase, 9.5f, Font.NORMAL, ACCENT_GREEN), false);
             }
-            String taxLabel = String.format("Thuế GTGT (VAT %s%%):",
+            String taxLabel = String.format("Thuế suất VAT (%s%%):",
                     invoice.getTaxRate() != null ? invoice.getTaxRate().stripTrailingZeros().toPlainString() : "10");
-            addTotalRow(totalsTable, taxLabel, formatCurrency(invoice.getTaxAmount()) + " VNĐ", normalFont, normalFont, false);
-            addTotalRow(totalsTable, "TỔNG THANH TOÁN:", formatCurrency(invoice.getTotalAmount()) + " VNĐ",
+            addTotalRow(totalsTable, taxLabel, formatCurrency(invoice.getTaxAmount()) + " đ", mutedFont, normalFont, false);
+            addTotalRow(totalsTable, "Tổng thanh toán:", formatCurrency(invoice.getTotalAmount()) + " đ",
                     totalLabelFont, totalValueFont, true);
 
             PdfPCell totalsCell = noBorderCell();
@@ -280,44 +281,50 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
             summaryWrapper.addCell(totalsCell);
             document.add(summaryWrapper);
 
-            // 5. Payment Bank Info Box
-            PdfPTable bankBox = new PdfPTable(1);
-            bankBox.setWidthPercentage(100);
-            bankBox.setSpacingAfter(14f);
+            // 5. Footer & Bank Info (đồng bộ 1-1 với FE, giãn dòng thoáng không bị dính chữ)
+            PdfPTable footerDivider = new PdfPTable(1);
+            footerDivider.setWidthPercentage(100);
+            footerDivider.setSpacingAfter(12f);
+            PdfPCell fLine = new PdfPCell(new Phrase(""));
+            fLine.setBorder(Rectangle.BOTTOM);
+            fLine.setBorderColorBottom(ROW_DIVIDER);
+            fLine.setBorderWidthBottom(0.8f);
+            fLine.setFixedHeight(1f);
+            footerDivider.addCell(fLine);
+            document.add(footerDivider);
 
-            String bankName = setting != null && setting.getBankName() != null
-                    ? setting.getBankName()
-                    : "Ngân hàng TMCP Ngoại thương Việt Nam (Vietcombank)";
-            String bankAccount = setting != null && setting.getBankAccount() != null
-                    ? setting.getBankAccount()
-                    : "0123456789";
+            String bankInfoText;
+            if (setting != null && setting.getBankInfo() != null && !setting.getBankInfo().isBlank()) {
+                bankInfoText = setting.getBankInfo();
+            } else if (setting != null && setting.getBankAccount() != null && !setting.getBankAccount().isBlank()) {
+                String bName = setting.getBankName() != null ? setting.getBankName() : "";
+                bankInfoText = bName.isBlank() ? setting.getBankAccount() : setting.getBankAccount() + " - " + bName;
+            } else {
+                bankInfoText = "0123456789 - Ngân hàng TMCP Ngoại Thương Việt Nam (Vietcombank)";
+            }
+
+            if (invoice.getNotes() != null && !invoice.getNotes().isBlank()) {
+                Paragraph noteP = new Paragraph();
+                noteP.setLeading(15f);
+                noteP.setSpacingAfter(4f);
+                noteP.add(new Chunk("Ghi chú: ", boldFont));
+                noteP.add(new Chunk(invoice.getNotes(), normalFont));
+                document.add(noteP);
+            }
+
+            Paragraph dueNoteP = new Paragraph();
+            dueNoteP.setLeading(15f);
+            dueNoteP.setSpacingAfter(4f);
+            dueNoteP.add(new Chunk("Vui lòng hoàn tất thanh toán trước ngày ", mutedFont));
+            dueNoteP.add(new Chunk(formatDate(invoice.getDueDate()), boldFont));
+            dueNoteP.add(new Chunk(" để đảm bảo dịch vụ không bị gián đoạn.", mutedFont));
+            document.add(dueNoteP);
 
             Paragraph bankP = new Paragraph();
-            bankP.setLeading(14f);
-            bankP.add(new Chunk("THÔNG TIN THANH TOÁN CHUYỂN KHOẢN\n", sectionFont));
-            bankP.add(new Chunk("Đơn vị thụ hưởng: ", mutedFont));
-            bankP.add(new Chunk(companyName + "\n", boldFont));
-            bankP.add(new Chunk("Số tài khoản: ", mutedFont));
-            bankP.add(new Chunk(bankAccount + " — " + bankName + "\n", boldFont));
-            bankP.add(new Chunk("Nội dung chuyển khoản: ", mutedFont));
-            bankP.add(new Chunk("TT " + safe(invoice.getInvoiceNumber()), new Font(boldBase, 9.5f, Font.NORMAL, PRIMARY_BLUE)));
-
-            PdfPCell bankCell = new PdfPCell(bankP);
-            bankCell.setBackgroundColor(LIGHT_BG);
-            bankCell.setBorderColor(BORDER_GRAY);
-            bankCell.setPadding(10f);
-            bankBox.addCell(bankCell);
-            document.add(bankBox);
-
-            // 6. Footer
-            Paragraph footer = new Paragraph(
-                    "Vui lòng hoàn tất thanh toán trước ngày " + formatDate(invoice.getDueDate())
-                            + " để đảm bảo dịch vụ không bị gián đoạn.\n"
-                            + "Hóa đơn được tạo tự động bởi hệ thống BillingHub B2B Subscription Billing & CRM.",
-                    mutedFont);
-            footer.setAlignment(Element.ALIGN_CENTER);
-            footer.setLeading(13f);
-            document.add(footer);
+            bankP.setLeading(15f);
+            bankP.add(new Chunk("Thông tin thụ hưởng: ", mutedFont));
+            bankP.add(new Chunk(bankInfoText, boldFont));
+            document.add(bankP);
 
             document.close();
             return out.toByteArray();
@@ -353,38 +360,73 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
         return cell;
     }
 
-    private void addInfoRow(PdfPTable table, String l1, String v1, String l2, String v2, Font labelFont, Font valueFont) {
-        table.addCell(styledInfoCell(l1, labelFont, LIGHT_BG));
-        table.addCell(styledInfoCell(v1, valueFont, Color.WHITE));
-        table.addCell(styledInfoCell(l2, labelFont, LIGHT_BG));
-        table.addCell(styledInfoCell(v2, valueFont, Color.WHITE));
-    }
-
-    private PdfPCell styledInfoCell(String text, Font font, Color bg) {
+    private PdfPCell styledInfoCell(String text, Font font, Color bg, int colspan) {
         PdfPCell cell = new PdfPCell(new Phrase(text, font));
+        cell.setColspan(colspan);
         cell.setBackgroundColor(bg);
         cell.setBorderColor(BORDER_GRAY);
-        cell.setPadding(6f);
+        cell.setBorderWidth(0.6f);
+        cell.setPaddingTop(7f);
+        cell.setPaddingBottom(7f);
+        cell.setPaddingLeft(10f);
+        cell.setPaddingRight(10f);
+        cell.setVerticalAlignment(Element.ALIGN_MIDDLE);
         return cell;
     }
 
     private void addTableHeader(PdfPTable table, String text, int align, Font font) {
         PdfPCell cell = new PdfPCell(new Phrase(text, font));
-        cell.setBackgroundColor(PRIMARY_BLUE);
+        cell.setBackgroundColor(HEADER_LIGHT_BLUE);
         cell.setHorizontalAlignment(align);
         cell.setVerticalAlignment(Element.ALIGN_MIDDLE);
-        cell.setBorderColor(PRIMARY_BLUE);
-        cell.setPadding(7f);
+        cell.setBorder(Rectangle.BOTTOM);
+        cell.setBorderColorBottom(PRIMARY_BLUE);
+        cell.setBorderWidthBottom(1.6f);
+        cell.setPaddingTop(9f);
+        cell.setPaddingBottom(9f);
+        cell.setPaddingLeft(8f);
+        cell.setPaddingRight(8f);
         table.addCell(cell);
     }
 
-    private void addItemCell(PdfPTable table, String text, int align, Font font, Color bg) {
+    private void addServiceItemCell(PdfPTable table, String title, String description, Font titleFont, Font descFont) {
+        PdfPCell cell = new PdfPCell();
+        cell.setBackgroundColor(Color.WHITE);
+        cell.setHorizontalAlignment(Element.ALIGN_LEFT);
+        cell.setVerticalAlignment(Element.ALIGN_MIDDLE);
+        cell.setBorder(Rectangle.BOTTOM);
+        cell.setBorderColorBottom(ROW_DIVIDER);
+        cell.setBorderWidthBottom(0.8f);
+        cell.setPaddingTop(9f);
+        cell.setPaddingBottom(9f);
+        cell.setPaddingLeft(8f);
+        cell.setPaddingRight(8f);
+
+        Paragraph titleP = new Paragraph(title, titleFont);
+        titleP.setLeading(13.5f);
+        cell.addElement(titleP);
+
+        if (description != null && !description.isBlank()) {
+            Paragraph descP = new Paragraph(description, descFont);
+            descP.setLeading(12f);
+            descP.setSpacingBefore(3f);
+            cell.addElement(descP);
+        }
+        table.addCell(cell);
+    }
+
+    private void addItemCell(PdfPTable table, String text, int align, Font font) {
         PdfPCell cell = new PdfPCell(new Phrase(text, font));
-        cell.setBackgroundColor(bg);
+        cell.setBackgroundColor(Color.WHITE);
         cell.setHorizontalAlignment(align);
         cell.setVerticalAlignment(Element.ALIGN_MIDDLE);
-        cell.setBorderColor(BORDER_GRAY);
-        cell.setPadding(6.5f);
+        cell.setBorder(Rectangle.BOTTOM);
+        cell.setBorderColorBottom(ROW_DIVIDER);
+        cell.setBorderWidthBottom(0.8f);
+        cell.setPaddingTop(9f);
+        cell.setPaddingBottom(9f);
+        cell.setPaddingLeft(8f);
+        cell.setPaddingRight(8f);
         table.addCell(cell);
     }
 

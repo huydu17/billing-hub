@@ -14,6 +14,7 @@ import vn.java.b2bsystem.entity.*;
 import vn.java.b2bsystem.enumeration.CustomerStatus;
 import vn.java.b2bsystem.enumeration.CustomerType;
 import vn.java.b2bsystem.enumeration.InvoiceStatus;
+import vn.java.b2bsystem.enumeration.PaymentStatus;
 import vn.java.b2bsystem.exception.ApiException;
 import vn.java.b2bsystem.repository.*;
 import vn.java.b2bsystem.service.implementation.InvoiceServiceImpl;
@@ -180,6 +181,116 @@ public class InvoiceServiceTest {
         when(invoiceRepository.findById(100L)).thenReturn(Optional.of(invoice));
 
         assertThrows(ApiException.class, () -> invoiceService.cancelInvoice(100L, adminUser));
+        verify(invoiceRepository, never()).save(any(Invoice.class));
+    }
+
+    @Test
+    @DisplayName("Chặn lập hóa đơn thủ công khi khách hàng đang bị SUSPENDED")
+    void createInvoice_SuspendedCustomer_ThrowsApiException() {
+        testCustomer.setStatus(CustomerStatus.SUSPENDED);
+        when(customerRepository.findById(10L)).thenReturn(Optional.of(testCustomer));
+
+        InvoiceCreateRequest request = new InvoiceCreateRequest();
+        request.setCustomerId(10L);
+        InvoiceItemRequest item = new InvoiceItemRequest();
+        item.setDescription("Phí cài đặt");
+        item.setQuantity(1);
+        item.setUnitPrice(BigDecimal.valueOf(500000));
+        request.setItems(List.of(item));
+
+        ApiException ex = assertThrows(ApiException.class, () -> invoiceService.createInvoice(request, adminUser));
+        assertTrue(ex.getMessage().contains("SUSPENDED"));
+        verify(invoiceRepository, never()).save(any(Invoice.class));
+    }
+
+    @Test
+    @DisplayName("Chặn lập hóa đơn thủ công khi khách hàng đã ngừng sử dụng (CHURNED)")
+    void createInvoice_ChurnedCustomer_ThrowsApiException() {
+        testCustomer.setStatus(CustomerStatus.CHURNED);
+        when(customerRepository.findById(10L)).thenReturn(Optional.of(testCustomer));
+
+        InvoiceCreateRequest request = new InvoiceCreateRequest();
+        request.setCustomerId(10L);
+        InvoiceItemRequest item = new InvoiceItemRequest();
+        item.setDescription("Phí dịch vụ");
+        item.setQuantity(1);
+        item.setUnitPrice(BigDecimal.valueOf(500000));
+        request.setItems(List.of(item));
+
+        ApiException ex = assertThrows(ApiException.class, () -> invoiceService.createInvoice(request, adminUser));
+        assertTrue(ex.getMessage().contains("CHURNED"));
+        verify(invoiceRepository, never()).save(any(Invoice.class));
+    }
+
+    @Test
+    @DisplayName("Chặn lập hóa đơn khi chọn trùng lặp cùng một dịch vụ trên nhiều dòng")
+    void createInvoice_DuplicateService_ThrowsApiException() {
+        Service activeService = Service.builder()
+                .id(5L)
+                .name("Cloud Server")
+                .price(BigDecimal.valueOf(2000000))
+                .taxRate(BigDecimal.TEN)
+                .isActive(true)
+                .build();
+
+        when(customerRepository.findById(10L)).thenReturn(Optional.of(testCustomer));
+        when(serviceRepository.findById(5L)).thenReturn(Optional.of(activeService));
+
+        InvoiceItemRequest item1 = new InvoiceItemRequest();
+        item1.setServiceId(5L);
+        item1.setDescription("Cloud Server");
+        item1.setQuantity(1);
+        item1.setUnitPrice(BigDecimal.valueOf(2000000));
+
+        InvoiceItemRequest item2 = new InvoiceItemRequest();
+        item2.setServiceId(5L);
+        item2.setDescription("Cloud Server");
+        item2.setQuantity(2);
+        item2.setUnitPrice(BigDecimal.valueOf(2000000));
+
+        InvoiceCreateRequest request = new InvoiceCreateRequest();
+        request.setCustomerId(10L);
+        request.setItems(List.of(item1, item2));
+
+        ApiException ex = assertThrows(ApiException.class, () -> invoiceService.createInvoice(request, adminUser));
+        assertTrue(ex.getMessage().contains("trùng lặp"));
+        verify(invoiceRepository, never()).save(any(Invoice.class));
+    }
+
+    @Test
+    @DisplayName("Không được phát hành lại hóa đơn đang ở trạng thái OVERDUE hoặc ISSUED")
+    void issueInvoice_WhenAlreadyOverdue_ThrowsApiException() {
+        Invoice overdueInv = Invoice.builder()
+                .id(101L)
+                .invoiceNumber("INV-202610-0099")
+                .customer(testCustomer)
+                .status(InvoiceStatus.OVERDUE)
+                .build();
+
+        when(invoiceRepository.findById(101L)).thenReturn(Optional.of(overdueInv));
+
+        ApiException ex = assertThrows(ApiException.class, () -> invoiceService.issueInvoice(101L, adminUser));
+        assertTrue(ex.getMessage().contains("đã được phát hành"));
+        verify(invoiceRepository, never()).save(any(Invoice.class));
+    }
+
+    @Test
+    @DisplayName("Không được hủy hóa đơn đã ghi nhận thanh toán một phần")
+    void cancelInvoice_WhenPartiallyPaid_ThrowsApiException() {
+        Invoice issuedInv = Invoice.builder()
+                .id(102L)
+                .invoiceNumber("INV-202610-0100")
+                .customer(testCustomer)
+                .status(InvoiceStatus.ISSUED)
+                .totalAmount(BigDecimal.valueOf(5000000))
+                .build();
+
+        when(invoiceRepository.findById(102L)).thenReturn(Optional.of(issuedInv));
+        when(paymentRepository.sumAmountByInvoiceIdAndStatus(102L, PaymentStatus.CONFIRMED))
+                .thenReturn(BigDecimal.valueOf(2000000));
+
+        ApiException ex = assertThrows(ApiException.class, () -> invoiceService.cancelInvoice(102L, adminUser));
+        assertTrue(ex.getMessage().contains("thanh toán một phần"));
         verify(invoiceRepository, never()).save(any(Invoice.class));
     }
 }

@@ -12,6 +12,7 @@ import vn.java.b2bsystem.entity.CustomerActivity;
 import vn.java.b2bsystem.entity.Invoice;
 import vn.java.b2bsystem.entity.InvoiceItem;
 import vn.java.b2bsystem.entity.Subscription;
+import vn.java.b2bsystem.entity.SubscriptionItem;
 import vn.java.b2bsystem.entity.SystemSetting;
 import vn.java.b2bsystem.entity.User;
 import vn.java.b2bsystem.enumeration.BillingCycle;
@@ -122,22 +123,74 @@ public class AutoBillingServiceImpl implements AutoBillingService {
                 User actor = triggeredBy != null ? triggeredBy
                         : (sub.getCreatedBy() != null ? sub.getCreatedBy() : fallbackSystemUser);
 
-                BigDecimal subtotal = sub.getContractedPrice() != null ? sub.getContractedPrice() : BigDecimal.ZERO;
+                BigDecimal subtotal = BigDecimal.ZERO;
                 BigDecimal discount = BigDecimal.ZERO;
-                BigDecimal taxRate = (sub.getService() != null && sub.getService().getTaxRate() != null)
-                        ? sub.getService().getTaxRate()
-                        : defaultTaxRate;
-                BigDecimal taxAmount = subtotal.multiply(taxRate)
-                        .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+                BigDecimal taxAmount = BigDecimal.ZERO;
+                BigDecimal primaryTaxRate = null;
+                List<InvoiceItem> invoiceItemsToSave = new ArrayList<>();
+                List<String> itemSummaries = new ArrayList<>();
+
+                if (sub.getItems() != null && !sub.getItems().isEmpty()) {
+                    for (SubscriptionItem subItem : sub.getItems()) {
+                        int qty = (subItem.getQuantity() != null && subItem.getQuantity() > 0) ? subItem.getQuantity() : 1;
+                        BigDecimal unitPrice = subItem.getUnitPrice() != null ? subItem.getUnitPrice() : BigDecimal.ZERO;
+                        BigDecimal lineAmount = subItem.getAmount() != null
+                                ? subItem.getAmount()
+                                : unitPrice.multiply(BigDecimal.valueOf(qty));
+                        BigDecimal itemTaxRate = (subItem.getService() != null && subItem.getService().getTaxRate() != null)
+                                ? subItem.getService().getTaxRate()
+                                : defaultTaxRate;
+                        if (primaryTaxRate == null) {
+                            primaryTaxRate = itemTaxRate;
+                        }
+                        BigDecimal itemTax = lineAmount.multiply(itemTaxRate)
+                                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+
+                        subtotal = subtotal.add(lineAmount);
+                        taxAmount = taxAmount.add(itemTax);
+
+                        String svcName = subItem.getService() != null ? subItem.getService().getName() : "Dịch vụ B2B";
+                        itemSummaries.add(svcName + " x" + qty);
+
+                        invoiceItemsToSave.add(InvoiceItem.builder()
+                                .service(subItem.getService())
+                                .description(String.format("%s — Kỳ cước %s (%s)", svcName, billingPeriod, sub.getBillingCycle()))
+                                .quantity(qty)
+                                .unitPrice(unitPrice)
+                                .amount(lineAmount)
+                                .build());
+                    }
+                } else {
+                    subtotal = sub.getContractedPrice() != null ? sub.getContractedPrice() : BigDecimal.ZERO;
+                    primaryTaxRate = (sub.getService() != null && sub.getService().getTaxRate() != null)
+                            ? sub.getService().getTaxRate()
+                            : defaultTaxRate;
+                    taxAmount = subtotal.multiply(primaryTaxRate)
+                            .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+
+                    String svcName = sub.getService() != null ? sub.getService().getName() : "Dịch vụ B2B";
+                    itemSummaries.add(svcName);
+                    invoiceItemsToSave.add(InvoiceItem.builder()
+                            .service(sub.getService())
+                            .description(String.format("%s — Kỳ cước %s (%s)", svcName, billingPeriod, sub.getBillingCycle()))
+                            .quantity(1)
+                            .unitPrice(subtotal)
+                            .amount(subtotal)
+                            .build());
+                }
+
+                BigDecimal taxRate = (subtotal.compareTo(BigDecimal.ZERO) > 0)
+                        ? taxAmount.multiply(BigDecimal.valueOf(100)).divide(subtotal, 2, RoundingMode.HALF_UP)
+                        : (primaryTaxRate != null ? primaryTaxRate : defaultTaxRate);
                 BigDecimal totalAmount = subtotal.add(taxAmount);
 
                 String invoiceNumber = generateUniqueInvoiceNumber(targetDate);
                 InvoiceStatus status = autoIssue ? InvoiceStatus.ISSUED : InvoiceStatus.DRAFT;
                 LocalDate dueDate = targetDate.plusDays(15);
 
-                String serviceName = sub.getService() != null ? sub.getService().getName() : "Dịch vụ B2B";
+                String serviceSummary = String.join(", ", itemSummaries);
                 String notes = String.format("Hóa đơn chốt cước tự động kỳ %s — Gói: %s (%s)",
-                        billingPeriod, serviceName, sub.getBillingCycle());
+                        billingPeriod, serviceSummary, sub.getBillingCycle());
 
                 Invoice invoice = Invoice.builder()
                         .invoiceNumber(invoiceNumber)
@@ -158,16 +211,11 @@ public class AutoBillingServiceImpl implements AutoBillingService {
 
                 Invoice savedInvoice = invoiceRepository.save(invoice);
 
-                InvoiceItem item = InvoiceItem.builder()
-                        .invoice(savedInvoice)
-                        .service(sub.getService())
-                        .description(String.format("%s — Kỳ cước %s (%s)", serviceName, billingPeriod, sub.getBillingCycle()))
-                        .quantity(1)
-                        .unitPrice(subtotal)
-                        .amount(subtotal)
-                        .build();
-                invoiceItemRepository.save(item);
-                savedInvoice.setItems(List.of(item));
+                for (InvoiceItem item : invoiceItemsToSave) {
+                    item.setInvoice(savedInvoice);
+                    invoiceItemRepository.save(item);
+                }
+                savedInvoice.setItems(invoiceItemsToSave);
 
                 // Cập nhật ngày chốt cước chu kỳ kế tiếp
                 LocalDate nextBillDate = calculateNextBillDate(sub.getNextBillDate(), sub.getBillingCycle());
@@ -179,11 +227,11 @@ public class AutoBillingServiceImpl implements AutoBillingService {
 
                 // Ghi log Audit & CRM Activity
                 auditLogService.logAction("Invoice", savedInvoice.getId().toString(), "AUTO_CREATE", null,
-                        String.format("%s | Kỳ %s | Tổng: %s VNĐ | Trạng thái: %s",
-                                invoiceNumber, billingPeriod, totalAmount.toPlainString(), status),
+                        String.format("%s | Kỳ %s | %d dòng dịch vụ | Tổng: %s VNĐ | Trạng thái: %s",
+                                invoiceNumber, billingPeriod, invoiceItemsToSave.size(), totalAmount.toPlainString(), status),
                         actor);
 
-                recordCrmActivity(customer, actor, savedInvoice, serviceName, billingPeriod);
+                recordCrmActivity(customer, actor, savedInvoice, serviceSummary, billingPeriod);
 
                 generatedCount++;
                 generatedInvoiceNumbers.add(invoiceNumber);

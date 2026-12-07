@@ -13,6 +13,7 @@ import vn.java.b2bsystem.dto.response.CustomerDebtResponse;
 import vn.java.b2bsystem.dto.response.InvoiceResponse;
 import vn.java.b2bsystem.dtomapper.InvoiceDTOMapper;
 import vn.java.b2bsystem.entity.*;
+import vn.java.b2bsystem.enumeration.CustomerStatus;
 import vn.java.b2bsystem.enumeration.InvoiceStatus;
 import vn.java.b2bsystem.enumeration.PaymentStatus;
 import vn.java.b2bsystem.exception.ApiException;
@@ -30,8 +31,10 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -57,6 +60,13 @@ public class InvoiceServiceImpl implements InvoiceService {
                 .filter(c -> !c.isDeleted())
                 .orElseThrow(() -> new ApiException("Không tìm thấy khách hàng với mã ID: " + form.getCustomerId()));
 
+        if (customer.getStatus() == CustomerStatus.SUSPENDED) {
+            throw new ApiException("Khách hàng '" + customer.getName() + "' đang bị tạm ngưng (SUSPENDED) do nợ quá hạn. Vui lòng thu hồi công nợ cũ trước khi lập hóa đơn mới.");
+        }
+        if (customer.getStatus() == CustomerStatus.CHURNED) {
+            throw new ApiException("Khách hàng '" + customer.getName() + "' đã ngừng sử dụng dịch vụ (CHURNED). Vui lòng kích hoạt lại hoặc đăng ký thuê bao mới trước khi lập hóa đơn.");
+        }
+
         Subscription subscription = null;
         if (form.getSubscriptionId() != null) {
             subscription = subscriptionRepository.findById(form.getSubscriptionId()).orElse(null);
@@ -65,11 +75,19 @@ public class InvoiceServiceImpl implements InvoiceService {
         // 1. Tính toán giá trị các món hàng
         BigDecimal subtotal = BigDecimal.ZERO;
         List<InvoiceItem> itemsToSave = new ArrayList<>();
+        Set<Long> seenServiceIds = new HashSet<>();
 
         for (InvoiceItemRequest itemReq : form.getItems()) {
             vn.java.b2bsystem.entity.Service service = null;
             if (itemReq.getServiceId() != null) {
-                service = serviceRepository.findById(itemReq.getServiceId()).orElse(null);
+                service = serviceRepository.findById(itemReq.getServiceId())
+                        .orElseThrow(() -> new ApiException("Không tìm thấy dịch vụ với mã ID: " + itemReq.getServiceId()));
+                if (!service.isActive()) {
+                    throw new ApiException("Dịch vụ '" + service.getName() + "' hiện đang ngừng kinh doanh, không thể lập hóa đơn mới.");
+                }
+                if (!seenServiceIds.add(service.getId())) {
+                    throw new ApiException("Dịch vụ '" + service.getName() + "' bị chọn trùng lặp trên cùng một hóa đơn. Vui lòng gộp vào cột Số lượng.");
+                }
             }
 
             BigDecimal itemAmount = itemReq.getUnitPrice().multiply(BigDecimal.valueOf(itemReq.getQuantity()));
@@ -169,6 +187,12 @@ public class InvoiceServiceImpl implements InvoiceService {
         if (invoice.getStatus() == InvoiceStatus.CANCELLED) {
             throw new ApiException("Hóa đơn này đã bị hủy, không thể phát hành.");
         }
+        if (invoice.getStatus() != InvoiceStatus.DRAFT) {
+            throw new ApiException("Hóa đơn này đã được phát hành trước đó (trạng thái hiện tại: " + invoice.getStatus() + ").");
+        }
+        if (invoice.getCustomer() != null && invoice.getCustomer().isDeleted()) {
+            throw new ApiException("Không thể phát hành hóa đơn cho khách hàng đã bị xóa.");
+        }
 
         invoice.setStatus(InvoiceStatus.ISSUED);
         invoice.setIssueDate(LocalDate.now());
@@ -221,6 +245,15 @@ public class InvoiceServiceImpl implements InvoiceService {
 
         if (invoice.getStatus() == InvoiceStatus.PAID) {
             throw new ApiException("Không thể hủy hóa đơn đã thanh toán hoàn tất.");
+        }
+        if (invoice.getStatus() == InvoiceStatus.CANCELLED) {
+            throw new ApiException("Hóa đơn này đã được hủy trước đó.");
+        }
+        if (paymentRepository != null) {
+            BigDecimal alreadyPaid = paymentRepository.sumAmountByInvoiceIdAndStatus(id, PaymentStatus.CONFIRMED);
+            if (alreadyPaid != null && alreadyPaid.compareTo(BigDecimal.ZERO) > 0) {
+                throw new ApiException("Không thể hủy hóa đơn đã ghi nhận thanh toán một phần (" + alreadyPaid.toPlainString() + " VNĐ).");
+            }
         }
 
         InvoiceStatus oldStatus = invoice.getStatus();

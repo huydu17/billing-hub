@@ -61,6 +61,7 @@ public class InvoiceDTOMapper {
                 .id(item.getId())
                 .serviceId(item.getService() != null ? item.getService().getId() : null)
                 .serviceName(item.getService() != null ? item.getService().getName() : null)
+                .serviceDescription(item.getService() != null ? item.getService().getDescription() : null)
                 .description(item.getDescription())
                 .quantity(item.getQuantity())
                 .unitPrice(item.getUnitPrice())

@@ -15,6 +15,7 @@ public class InvoiceItemResponse {
     private Long id;
     private Long serviceId;
     private String serviceName;
+    private String serviceDescription;
     private String description;
     private Integer quantity;
     private BigDecimal unitPrice;

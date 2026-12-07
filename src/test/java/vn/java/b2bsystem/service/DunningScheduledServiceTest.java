@@ -240,4 +240,43 @@ public class DunningScheduledServiceTest {
         assertEquals(CustomerStatus.SUSPENDED, activeCustomer.getStatus());
         verify(customerRepository, times(1)).save(activeCustomer);
     }
+
+    @Test
+    @DisplayName("Auto-Suspend: Vẫn tự động khóa khách hàng ACTIVE khi hóa đơn quá hạn 12 ngày (không rơi vào mốc gửi mail)")
+    void testAutoSuspendCustomer_WhenOverdue12DaysNonMilestone() {
+        LocalDate today = LocalDate.now();
+        Customer activeCustomer = Customer.builder()
+                .id(21L)
+                .name("Công ty Nợ Lâu")
+                .email("late@company.vn")
+                .status(CustomerStatus.ACTIVE)
+                .type(CustomerType.ENTERPRISE)
+                .build();
+
+        Invoice overdue12Days = Invoice.builder()
+                .id(6L)
+                .invoiceNumber("INV-202610-0006")
+                .customer(activeCustomer)
+                .totalAmount(new BigDecimal("15000000"))
+                .status(InvoiceStatus.OVERDUE)
+                .dueDate(today.minusDays(12))
+                .createdBy(adminUser)
+                .build();
+
+        when(systemSettingRepository.findFirstByOrderByIdAsc())
+                .thenReturn(Optional.of(SystemSetting.builder().autoSuspend(true).build()));
+        when(invoiceRepository.findByStatusAndDueDateLessThan(InvoiceStatus.ISSUED, today))
+                .thenReturn(Collections.emptyList());
+        when(invoiceRepository.findUnpaidInvoicesForDunning())
+                .thenReturn(List.of(overdue12Days));
+        when(paymentRepository.sumAmountByInvoiceIdAndStatus(eq(6L), eq(PaymentStatus.CONFIRMED)))
+                .thenReturn(BigDecimal.ZERO);
+
+        DunningBatchResult result = dunningScheduledService.executeDunningJob();
+
+        assertEquals(0, result.getReminderEmailsSentCount());
+        assertEquals(1, result.getSuspendedCustomersCount());
+        assertEquals(CustomerStatus.SUSPENDED, activeCustomer.getStatus());
+        verify(customerRepository, times(1)).save(activeCustomer);
+    }
 }

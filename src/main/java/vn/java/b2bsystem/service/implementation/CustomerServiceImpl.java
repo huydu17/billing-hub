@@ -12,11 +12,15 @@ import vn.java.b2bsystem.entity.Customer;
 import vn.java.b2bsystem.entity.CustomerActivity;
 import vn.java.b2bsystem.entity.User;
 import vn.java.b2bsystem.enumeration.CustomerStatus;
+import vn.java.b2bsystem.enumeration.InvoiceStatus;
+import vn.java.b2bsystem.enumeration.SubscriptionStatus;
 import vn.java.b2bsystem.exception.ApiException;
 import vn.java.b2bsystem.dto.request.CustomerCreateRequest;
 import vn.java.b2bsystem.dto.request.CustomerUpdateRequest;
 import vn.java.b2bsystem.repository.CustomerActivityRepository;
 import vn.java.b2bsystem.repository.CustomerRepository;
+import vn.java.b2bsystem.repository.InvoiceRepository;
+import vn.java.b2bsystem.repository.SubscriptionRepository;
 import vn.java.b2bsystem.service.AuditLogService;
 import vn.java.b2bsystem.service.CustomerService;
 
@@ -31,6 +35,8 @@ public class CustomerServiceImpl implements CustomerService {
 
     private final CustomerRepository customerRepository;
     private final CustomerActivityRepository customerActivityRepository;
+    private final SubscriptionRepository subscriptionRepository;
+    private final InvoiceRepository invoiceRepository;
     private final AuditLogService auditLogService;
 
     @Override
@@ -66,18 +72,24 @@ public class CustomerServiceImpl implements CustomerService {
             throw new ApiException("Email " + form.getEmail() + " đã được sử dụng bởi khách hàng khác.");
         }
 
+        CustomerStatus oldStatus = customer.getStatus();
         String oldVal = customer.getName() + " (" + customer.getEmail() + ")";
+        if (form.getStatus() != null && form.getStatus() != oldStatus) {
+            validateStatusTransition(customer, form.getStatus());
+            customer.setStatus(form.getStatus());
+        }
         customer.setName(form.getName());
         customer.setEmail(form.getEmail());
         customer.setPhone(form.getPhone());
         customer.setAddress(form.getAddress());
         customer.setType(form.getType());
-        if (form.getStatus() != null) {
-            customer.setStatus(form.getStatus());
-        }
 
         Customer updatedCustomer = customerRepository.save(customer);
         logActivity(updatedCustomer, authenticatedUser, "CUSTOMER_UPDATED", "Thông tin khách hàng đã được cập nhật.");
+        if (form.getStatus() != null && form.getStatus() != oldStatus) {
+            logActivity(updatedCustomer, authenticatedUser, "STATUS_CHANGED", "Trạng thái thay đổi từ " + oldStatus + " sang " + form.getStatus());
+            auditLogService.logAction("Customer", id.toString(), "STATUS_CHANGE", oldStatus.name(), form.getStatus().name(), authenticatedUser);
+        }
         auditLogService.logAction("Customer", id.toString(), "UPDATE", oldVal, updatedCustomer.getName() + " (" + updatedCustomer.getEmail() + ")", authenticatedUser);
         return updatedCustomer;
     }
@@ -86,6 +98,10 @@ public class CustomerServiceImpl implements CustomerService {
     public Customer updateCustomerStatus(Long id, CustomerStatus status, User authenticatedUser) {
         Customer customer = getCustomerById(id);
         CustomerStatus oldStatus = customer.getStatus();
+        if (oldStatus == status) {
+            return customer;
+        }
+        validateStatusTransition(customer, status);
         customer.setStatus(status);
 
         Customer updatedCustomer = customerRepository.save(customer);
@@ -115,11 +131,35 @@ public class CustomerServiceImpl implements CustomerService {
     @Override
     public void deleteCustomer(Long id, User authenticatedUser) {
         Customer customer = getCustomerById(id);
+        long activeSubs = subscriptionRepository.countByCustomerIdAndStatus(id, SubscriptionStatus.ACTIVE);
+        if (activeSubs > 0) {
+            throw new ApiException("Không thể xóa khách hàng đang còn " + activeSubs + " thuê bao hoạt động. Vui lòng hủy toàn bộ thuê bao trước.");
+        }
+        boolean hasUnpaidInvoices = invoiceRepository.existsByCustomerIdAndStatus(id, InvoiceStatus.ISSUED)
+                || invoiceRepository.existsByCustomerIdAndStatus(id, InvoiceStatus.OVERDUE);
+        if (hasUnpaidInvoices) {
+            throw new ApiException("Không thể xóa khách hàng đang còn hóa đơn chưa thanh toán hoặc quá hạn.");
+        }
+
         customer.setDeleted(true);
         customer.setDeletedAt(LocalDateTime.now());
+        if (customer.getEmail() != null) {
+            customer.setDeletedEmail(customer.getEmail());
+            customer.setEmail(null);
+        }
         customerRepository.save(customer);
         logActivity(customer, authenticatedUser, "CUSTOMER_DELETED", "Customer soft deleted.");
         auditLogService.logAction("Customer", id.toString(), "DELETE", customer.getName(), "DELETED", authenticatedUser);
+    }
+
+    private void validateStatusTransition(Customer customer, CustomerStatus newStatus) {
+        long activeSubs = subscriptionRepository.countByCustomerIdAndStatus(customer.getId(), SubscriptionStatus.ACTIVE);
+        if (newStatus == CustomerStatus.CHURNED && activeSubs > 0) {
+            throw new ApiException("Khách hàng vẫn còn " + activeSubs + " thuê bao đang hoạt động. Vui lòng hủy các thuê bao trước khi chuyển sang Ngừng sử dụng.");
+        }
+        if (newStatus == CustomerStatus.LEAD && activeSubs > 0) {
+            throw new ApiException("Khách hàng đang có " + activeSubs + " thuê bao hoạt động, không thể chuyển về trạng thái Tiềm năng.");
+        }
     }
 
     @Override

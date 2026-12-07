@@ -86,10 +86,11 @@ public class DunningScheduledServiceImpl implements DunningScheduledService {
             details.add(msg);
         }
 
-        // ── 2. Quét gửi email nhắc nợ tự động (Dunning) theo các mốc thời gian ─
+        // ── 2. Quét gửi email nhắc nợ tự động (Dunning) & Auto-Suspend ───────
         List<Invoice> unpaidInvoices = invoiceRepository.findUnpaidInvoicesForDunning();
         for (Invoice invoice : unpaidInvoices) {
-            if (invoice.getCustomer() == null || invoice.getCustomer().getEmail() == null) {
+            Customer customer = invoice.getCustomer();
+            if (customer == null || customer.isDeleted()) {
                 continue;
             }
 
@@ -101,46 +102,37 @@ public class DunningScheduledServiceImpl implements DunningScheduledService {
                 continue; // Đã trả hết tiền
             }
 
-            // Xác định mốc nhắc nợ
-            String milestoneText = getMilestoneText(invoice.getDueDate(), today);
-            if (milestoneText == null) {
-                continue; // Không rơi vào các mốc cần gửi email hôm nay
+            // ── 2a. Gửi email nhắc nợ theo mốc (có Anti-Spam 1 lần/ngày) ─────
+            String milestoneText = invoice.getDueDate() != null ? getMilestoneText(invoice.getDueDate(), today) : null;
+            if (milestoneText != null && customer.getEmail() != null && !customer.getEmail().isBlank()) {
+                if (invoice.getLastReminderSentAt() != null && invoice.getLastReminderSentAt().toLocalDate().isEqual(today)) {
+                    skippedCount++;
+                    log.debug("Hóa đơn {} đã được gửi email hôm nay -> Bỏ qua chống spam", invoice.getInvoiceNumber());
+                } else {
+                    emailService.sendInvoiceReminderEmail(
+                            customer.getName(),
+                            customer.getEmail(),
+                            invoice.getInvoiceNumber(),
+                            remaining.toPlainString(),
+                            invoice.getDueDate().toString(),
+                            milestoneText
+                    );
+
+                    invoice.setLastReminderSentAt(LocalDateTime.now());
+                    invoiceRepository.save(invoice);
+                    recordCrmActivity(invoice, milestoneText, remaining);
+
+                    reminderSentCount++;
+                    String sentMsg = String.format("Đã gửi email nhắc nợ cho hóa đơn %s (%s) tới: %s. Còn nợ: %s VNĐ",
+                            invoice.getInvoiceNumber(), milestoneText, customer.getEmail(), remaining);
+                    log.info(sentMsg);
+                    details.add(sentMsg);
+                }
             }
 
-            // Cơ chế Anti-Spam: Mỗi hóa đơn tối đa 1 email nhắc nợ trong 1 ngày
-            if (invoice.getLastReminderSentAt() != null && invoice.getLastReminderSentAt().toLocalDate().isEqual(today)) {
-                skippedCount++;
-                log.debug("Hóa đơn {} đã được gửi email hôm nay -> Bỏ qua chống spam", invoice.getInvoiceNumber());
-                continue;
-            }
-
-            // Gửi email nhắc nợ
-            emailService.sendInvoiceReminderEmail(
-                    invoice.getCustomer().getName(),
-                    invoice.getCustomer().getEmail(),
-                    invoice.getInvoiceNumber(),
-                    remaining.toPlainString(),
-                    invoice.getDueDate().toString(),
-                    milestoneText
-            );
-
-            // Cập nhật mốc thời gian gửi email
-            invoice.setLastReminderSentAt(LocalDateTime.now());
-            invoiceRepository.save(invoice);
-
-            // Ghi nhật ký vào CRM (CustomerActivities)
-            recordCrmActivity(invoice, milestoneText, remaining);
-
-            reminderSentCount++;
-            String sentMsg = String.format("Đã gửi email nhắc nợ cho hóa đơn %s (%s) tới: %s. Còn nợ: %s VNĐ",
-                    invoice.getInvoiceNumber(), milestoneText, invoice.getCustomer().getEmail(), remaining);
-            log.info(sentMsg);
-            details.add(sentMsg);
-
-            // ── 3. Auto-Suspend khách hàng nếu quá hạn vượt ngưỡng ───────────
+            // ── 2b. Auto-Suspend khách hàng ACTIVE nếu quá hạn >= ngưỡng ────
             if (autoSuspendEnabled && invoice.getDueDate() != null) {
                 long daysOverdue = ChronoUnit.DAYS.between(invoice.getDueDate(), today);
-                Customer customer = invoice.getCustomer();
                 if (daysOverdue >= suspendThresholdDays
                         && customer.getStatus() == CustomerStatus.ACTIVE
                         && customerRepository != null) {

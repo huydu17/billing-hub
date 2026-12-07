@@ -107,11 +107,21 @@ class DtoSerializationTest {
                 .service(service)
                 .status(SubscriptionStatus.ACTIVE)
                 .billingCycle(BillingCycle.MONTHLY)
-                .contractedPrice(new BigDecimal("4500000.00"))
+                .contractedPrice(new BigDecimal("9000000.00"))
                 .startDate(LocalDate.now())
                 .nextBillDate(LocalDate.now().plusMonths(1))
                 .createdBy(userWithCycle)
                 .build();
+
+        SubscriptionItem subItem = SubscriptionItem.builder()
+                .id(31L)
+                .subscription(subscription)
+                .service(service)
+                .quantity(2)
+                .unitPrice(new BigDecimal("4500000.00"))
+                .amount(new BigDecimal("9000000.00"))
+                .build();
+        subscription.setItems(List.of(subItem));
 
         CustomerActivity activity = CustomerActivity.builder()
                 .id(40L)
@@ -170,5 +180,7 @@ class DtoSerializationTest {
         assertTrue(combined.contains("\"oldTaxRate\":8.00"));
         assertTrue(combined.contains("\"newTaxRate\":10.00"));
         assertTrue(combined.contains("\"browser\":\"Chrome\""));
+        assertTrue(combined.contains("\"itemCount\":1"));
+        assertTrue(combined.contains("\"quantity\":2"));
     }
 }

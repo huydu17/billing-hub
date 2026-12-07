@@ -7,24 +7,32 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import vn.java.b2bsystem.dto.request.SubscriptionCreateRequest;
+import vn.java.b2bsystem.dto.request.SubscriptionItemRequest;
 import vn.java.b2bsystem.entity.Customer;
 import vn.java.b2bsystem.entity.CustomerActivity;
 import vn.java.b2bsystem.entity.Subscription;
+import vn.java.b2bsystem.entity.SubscriptionItem;
 import vn.java.b2bsystem.entity.User;
 import vn.java.b2bsystem.enumeration.BillingCycle;
 import vn.java.b2bsystem.enumeration.CustomerStatus;
 import vn.java.b2bsystem.enumeration.SubscriptionStatus;
 import vn.java.b2bsystem.exception.ApiException;
-import vn.java.b2bsystem.dto.request.SubscriptionCreateRequest;
 import vn.java.b2bsystem.repository.CustomerActivityRepository;
 import vn.java.b2bsystem.repository.CustomerRepository;
 import vn.java.b2bsystem.repository.ServiceRepository;
+import vn.java.b2bsystem.repository.SubscriptionItemRepository;
 import vn.java.b2bsystem.repository.SubscriptionRepository;
+import vn.java.b2bsystem.service.AuditLogService;
 import vn.java.b2bsystem.service.SubscriptionService;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -33,10 +41,11 @@ import java.util.List;
 public class SubscriptionServiceImpl implements SubscriptionService {
 
     private final SubscriptionRepository subscriptionRepository;
+    private final SubscriptionItemRepository subscriptionItemRepository;
     private final CustomerRepository customerRepository;
     private final ServiceRepository serviceRepository;
     private final CustomerActivityRepository customerActivityRepository;
-    private final vn.java.b2bsystem.service.AuditLogService auditLogService;
+    private final AuditLogService auditLogService;
 
     @Override
     public Subscription createSubscription(SubscriptionCreateRequest form, User authenticatedUser) {
@@ -44,40 +53,91 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .filter(c -> !c.isDeleted())
                 .orElseThrow(() -> new ApiException("Không tìm thấy khách hàng với mã ID: " + form.getCustomerId()));
 
-        vn.java.b2bsystem.entity.Service service = serviceRepository.findById(form.getServiceId())
-                .orElseThrow(() -> new ApiException("Không tìm thấy dịch vụ với mã ID: " + form.getServiceId()));
-
-        if (!service.isActive()) {
-            throw new ApiException("Dịch vụ '" + service.getName() + "' hiện đang ngừng hoạt động.");
+        if (customer.getStatus() == CustomerStatus.SUSPENDED) {
+            throw new ApiException("Khách hàng '" + customer.getName() + "' đang bị tạm ngưng (SUSPENDED) do nợ quá hạn. Vui lòng thanh toán công nợ trước khi đăng ký thuê bao mới.");
         }
 
         LocalDate startDate = form.getStartDate() != null ? form.getStartDate() : LocalDate.now();
-        BigDecimal contractedPrice = form.getContractedPrice() != null ? form.getContractedPrice() : service.getPrice();
+        if (form.getEndDate() != null && form.getEndDate().isBefore(startDate)) {
+            throw new ApiException("Ngày hết hạn hợp đồng không được nhỏ hơn ngày bắt đầu hiệu lực.");
+        }
+
+        List<SubscriptionItemRequest> itemRequests = resolveItemRequests(form);
+        List<SubscriptionItem> itemsToSave = new ArrayList<>();
+        Set<Long> seenServiceIds = new HashSet<>();
+        BigDecimal totalContractedPrice = BigDecimal.ZERO;
+        vn.java.b2bsystem.entity.Service primaryService = null;
+
+        for (SubscriptionItemRequest itemReq : itemRequests) {
+            vn.java.b2bsystem.entity.Service service = serviceRepository.findById(itemReq.getServiceId())
+                    .orElseThrow(() -> new ApiException("Không tìm thấy dịch vụ với mã ID: " + itemReq.getServiceId()));
+
+            if (!service.isActive()) {
+                throw new ApiException("Dịch vụ '" + service.getName() + "' hiện đang ngừng hoạt động.");
+            }
+
+            if (!seenServiceIds.add(service.getId())) {
+                throw new ApiException("Dịch vụ '" + service.getName() + "' bị chọn trùng lặp trong cùng một hợp đồng thuê bao. Vui lòng tăng số lượng thay vì thêm dòng trùng.");
+            }
+
+            if (primaryService == null) {
+                primaryService = service;
+            }
+
+            int quantity = (itemReq.getQuantity() != null && itemReq.getQuantity() > 0) ? itemReq.getQuantity() : 1;
+            BigDecimal unitPrice = itemReq.getUnitPrice() != null ? itemReq.getUnitPrice() : service.getPrice();
+            BigDecimal lineAmount = unitPrice.multiply(BigDecimal.valueOf(quantity));
+            totalContractedPrice = totalContractedPrice.add(lineAmount);
+
+            itemsToSave.add(SubscriptionItem.builder()
+                    .service(service)
+                    .quantity(quantity)
+                    .unitPrice(unitPrice)
+                    .amount(lineAmount)
+                    .build());
+        }
+
         LocalDate nextBillDate = calculateNextBillDate(startDate, form.getBillingCycle());
 
         Subscription subscription = Subscription.builder()
                 .customer(customer)
-                .service(service)
+                .service(primaryService)
                 .status(SubscriptionStatus.ACTIVE)
                 .billingCycle(form.getBillingCycle())
-                .contractedPrice(contractedPrice)
+                .contractedPrice(totalContractedPrice)
                 .startDate(startDate)
+                .endDate(form.getEndDate())
                 .nextBillDate(nextBillDate)
                 .createdBy(authenticatedUser)
                 .build();
 
         Subscription savedSubscription = subscriptionRepository.save(subscription);
 
-        if (customer.getStatus() == CustomerStatus.LEAD) {
+        for (SubscriptionItem item : itemsToSave) {
+            item.setSubscription(savedSubscription);
+            subscriptionItemRepository.save(item);
+        }
+        savedSubscription.setItems(itemsToSave);
+
+        if (customer.getStatus() == CustomerStatus.LEAD || customer.getStatus() == CustomerStatus.CHURNED) {
+            CustomerStatus previousStatus = customer.getStatus();
             customer.setStatus(CustomerStatus.ACTIVE);
             customerRepository.save(customer);
+            if (previousStatus == CustomerStatus.CHURNED) {
+                logCustomerActivity(customer, authenticatedUser, "CUSTOMER_REACTIVATED",
+                        "Khách hàng quay lại đăng ký thuê bao mới — tự động chuyển CHURNED -> ACTIVE.");
+                auditLogService.logAction("Customer", customer.getId().toString(), "WIN_BACK",
+                        CustomerStatus.CHURNED.name(), CustomerStatus.ACTIVE.name(), authenticatedUser);
+            }
         }
 
+        String summary = buildItemsSummary(itemsToSave, primaryService);
         logCustomerActivity(customer, authenticatedUser, "SUBSCRIPTION_CREATED",
-                "Đăng ký dịch vụ '" + service.getName() + "' (" + form.getBillingCycle() + ")");
+                "Đăng ký thuê bao (" + form.getBillingCycle() + "): " + summary);
 
         auditLogService.logAction("Subscription", savedSubscription.getId().toString(), "CREATE", null,
-                "Dịch vụ: " + service.getName() + " (" + form.getBillingCycle() + ")", authenticatedUser);
+                summary + " | Chu kỳ: " + form.getBillingCycle() + " | Tổng/kỳ: " + totalContractedPrice.toPlainString(),
+                authenticatedUser);
 
         return savedSubscription;
     }
@@ -117,8 +177,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
         Subscription cancelledSubscription = subscriptionRepository.save(subscription);
 
+        String summary = buildItemsSummary(subscription.getItems(), subscription.getService());
         logCustomerActivity(subscription.getCustomer(), authenticatedUser, "SUBSCRIPTION_CANCELLED",
-                "Hủy gói đăng ký cho dịch vụ '" + subscription.getService().getName() + "'");
+                "Hủy gói thuê bao: " + summary);
 
         auditLogService.logAction("Subscription", cancelledSubscription.getId().toString(), "CANCEL",
                 SubscriptionStatus.ACTIVE.name(), SubscriptionStatus.CANCELLED.name(), authenticatedUser);
@@ -139,17 +200,35 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         return cancelledSubscription;
     }
 
-    private LocalDate calculateNextBillDate(LocalDate startDate, BillingCycle billingCycle) {
-        switch (billingCycle) {
-            case MONTHLY:
-                return startDate.plusMonths(1);
-            case QUARTERLY:
-                return startDate.plusMonths(3);
-            case YEARLY:
-                return startDate.plusYears(1);
-            default:
-                return startDate.plusMonths(1);
+    private List<SubscriptionItemRequest> resolveItemRequests(SubscriptionCreateRequest form) {
+        if (form.getItems() != null && !form.getItems().isEmpty()) {
+            return form.getItems();
         }
+        if (form.getServiceId() != null) {
+            SubscriptionItemRequest legacyItem = new SubscriptionItemRequest();
+            legacyItem.setServiceId(form.getServiceId());
+            legacyItem.setQuantity(1);
+            legacyItem.setUnitPrice(form.getContractedPrice());
+            return List.of(legacyItem);
+        }
+        throw new ApiException("Thuê bao phải có ít nhất một dịch vụ.");
+    }
+
+    private String buildItemsSummary(List<SubscriptionItem> items, vn.java.b2bsystem.entity.Service fallbackService) {
+        if (items != null && !items.isEmpty()) {
+            return items.stream()
+                    .map(i -> (i.getService() != null ? i.getService().getName() : "Dịch vụ") + " x" + i.getQuantity())
+                    .collect(Collectors.joining(", "));
+        }
+        return fallbackService != null ? fallbackService.getName() : "Dịch vụ B2B";
+    }
+
+    private LocalDate calculateNextBillDate(LocalDate startDate, BillingCycle billingCycle) {
+        return switch (billingCycle) {
+            case MONTHLY -> startDate.plusMonths(1);
+            case QUARTERLY -> startDate.plusMonths(3);
+            case YEARLY -> startDate.plusYears(1);
+        };
     }
 
     private void logCustomerActivity(Customer customer, User user, String action, String notes) {

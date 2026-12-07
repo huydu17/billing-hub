@@ -111,21 +111,22 @@ public class PaymentServiceImpl implements PaymentService {
         }
         boolean hasOtherOverdue = invoiceRepository.existsByCustomerIdAndStatus(customer.getId(), InvoiceStatus.OVERDUE);
         long activeSubs = subscriptionRepository.countByCustomerIdAndStatus(customer.getId(), SubscriptionStatus.ACTIVE);
-        if (!hasOtherOverdue && activeSubs > 0) {
-            customer.setStatus(CustomerStatus.ACTIVE);
+        if (!hasOtherOverdue) {
+            CustomerStatus targetStatus = activeSubs > 0 ? CustomerStatus.ACTIVE : CustomerStatus.CHURNED;
+            customer.setStatus(targetStatus);
             customerRepository.save(customer);
-            log.info("Khách hàng {} đã được tự động khôi phục trạng thái ACTIVE sau khi thanh toán hóa đơn {}.",
-                    customer.getName(), invoiceNumber);
+            log.info("Khách hàng {} đã được tự động chuyển SUSPENDED -> {} sau khi thanh toán hóa đơn {}.",
+                    customer.getName(), targetStatus, invoiceNumber);
             if (customerActivityRepository != null && actor != null) {
                 customerActivityRepository.save(CustomerActivity.builder()
                         .customer(customer)
                         .user(actor)
                         .action("AUTO_REACTIVATED_PAID")
-                        .notes("Hệ thống tự động khôi phục trạng thái ACTIVE sau khi thanh toán đủ hóa đơn " + invoiceNumber)
+                        .notes("Hệ thống tự động chuyển trạng thái SUSPENDED -> " + targetStatus + " sau khi thanh toán đủ hóa đơn " + invoiceNumber)
                         .build());
             }
             auditLogService.logAction("Customer", customer.getId().toString(), "AUTO_REACTIVATE",
-                    CustomerStatus.SUSPENDED.name(), CustomerStatus.ACTIVE.name(), actor);
+                    CustomerStatus.SUSPENDED.name(), targetStatus.name(), actor);
         }
     }
 

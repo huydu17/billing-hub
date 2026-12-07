@@ -11,6 +11,7 @@ import vn.java.b2bsystem.enumeration.SubscriptionStatus;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
 
@@ -27,6 +28,8 @@ public class SubscriptionResponse {
     private String serviceName;
     private CustomerActivityResponse.CustomerSummary customer;
     private ServiceSummary service;
+    private List<SubscriptionItemResponse> items;
+    private int itemCount;
     private SubscriptionStatus status;
     private BillingCycle billingCycle;
     private BigDecimal contractedPrice;
