@@ -5,6 +5,11 @@ spring:
   application:
     name: billing-hub
 
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+
   datasource:
     url: ${DB_URL:jdbc:mysql://localhost:3306/billing_hub}
     username: ${DB_USERNAME:root}
@@ -61,6 +66,15 @@ twilio:
   sid-key: ${TWILIO_SID:}
   token-key: ${TWILIO_TOKEN:}
   from-number: ${TWILIO_FROM:}
+
+aws:
+  s3:
+    enabled: ${AWS_S3_ENABLED:false}
+    access-key: ${AWS_ACCESS_KEY:}
+    secret-key: ${AWS_SECRET_KEY:}
+    region: ${AWS_REGION:ap-southeast-1}
+    bucket-name: ${AWS_S3_BUCKET:}
+    public-url-prefix: ${AWS_S3_PUBLIC_URL_PREFIX:}
 
 application:
   client:

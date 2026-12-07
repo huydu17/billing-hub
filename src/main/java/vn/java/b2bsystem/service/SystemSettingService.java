@@ -8,5 +8,6 @@ public interface SystemSettingService {
     SystemSettingResponse getSettings();
     SystemSetting getSettingEntity();
     SystemSettingResponse updateSettings(SystemSettingRequest form);
+    SystemSettingResponse updateLogoUrl(String logoUrl);
 }
 

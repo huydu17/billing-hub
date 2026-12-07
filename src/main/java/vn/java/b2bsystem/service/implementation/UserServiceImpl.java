@@ -359,6 +359,15 @@ public class UserServiceImpl implements UserService {
         log.info("Người dùng {} đã thay đổi mật khẩu thành công.", user.getEmail());
     }
 
+    @Override
+    public UserResponse updateAvatar(Long userId, String imageUrl) {
+        User user = getUserById(userId);
+        user.setImageUrl(imageUrl);
+        User savedUser = userRepository.save(user);
+        log.info("Người dùng {} đã cập nhật ảnh đại diện mới.", user.getEmail());
+        return UserDTOMapper.fromUser(savedUser);
+    }
+
     private void validateUserActive(User user) {
         if (!user.isEnabled()) {
             throw new ApiException("Tài khoản người dùng hiện đang bị vô hiệu hóa. Vui lòng liên hệ Quản trị viên để được hỗ trợ.");
@@ -450,4 +459,4 @@ public class UserServiceImpl implements UserService {
         redisTokenService.blacklistUser(id, java.time.Duration.ofMinutes(30));
         log.info("Đã xóa nhân viên có ID: {} và đưa vào Redis blacklist.", id);
     }
-}
+}

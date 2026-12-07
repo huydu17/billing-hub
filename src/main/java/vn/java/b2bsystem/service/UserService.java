@@ -29,4 +29,5 @@ public interface UserService extends UserDetailsService {
     User verifyTwoFactorCode(String email, String code);
     UserResponse toggleMfa(Long userId);
     void updatePassword(Long userId, String currentPassword, String newPassword, String confirmNewPassword);
+    UserResponse updateAvatar(Long userId, String imageUrl);
 }

@@ -4,13 +4,18 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import vn.java.b2bsystem.dto.request.UserCreateRequest;
 import vn.java.b2bsystem.dto.request.UserUpdateRequest;
 import vn.java.b2bsystem.dto.response.ResponseData;
 import vn.java.b2bsystem.dto.response.UserResponse;
+import vn.java.b2bsystem.entity.User;
+import vn.java.b2bsystem.service.S3StorageService;
 import vn.java.b2bsystem.service.UserService;
 
 import java.net.URI;
@@ -23,6 +28,7 @@ import java.util.List;
 public class UserController {
 
     private final UserService userService;
+    private final S3StorageService s3StorageService;
 
     @GetMapping
     public ResponseEntity<ResponseData<List<UserResponse>>> getUsers() {
@@ -72,6 +78,20 @@ public class UserController {
                 HttpStatus.OK.value(),
                 String.format("Đã %s tài khoản của nhân viên %s thành công", action, userDto.getFirstName()),
                 userDto
+        ));
+    }
+
+    @PostMapping(value = "/me/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ResponseData<UserResponse>> uploadMyAvatar(
+            @RequestParam("file") MultipartFile file,
+            Authentication authentication) {
+        User currentUser = (User) authentication.getPrincipal();
+        String imageUrl = s3StorageService.uploadImage(file, "avatars/user-" + currentUser.getId());
+        UserResponse updated = userService.updateAvatar(currentUser.getId(), imageUrl);
+        return ResponseEntity.ok(new ResponseData<>(
+                HttpStatus.OK.value(),
+                "Cập nhật ảnh đại diện thành công",
+                updated
         ));
     }
 

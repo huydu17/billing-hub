@@ -58,6 +58,17 @@ public class SystemSettingServiceImpl implements SystemSettingService {
         return mapToResponse(saved);
     }
 
+    @Override
+    public SystemSettingResponse updateLogoUrl(String logoUrl) {
+        SystemSetting setting = systemSettingRepository.findFirstByOrderByIdAsc()
+                .orElseGet(this::createDefaultSetting);
+        setting.setLogoUrl(logoUrl);
+        setting.setUpdatedAt(LocalDateTime.now());
+        SystemSetting saved = systemSettingRepository.save(setting);
+        log.info("Cập nhật Logo công ty thành công: {}", logoUrl);
+        return mapToResponse(saved);
+    }
+
     private SystemSetting createDefaultSetting() {
         SystemSetting defaultSetting = SystemSetting.builder()
                 .companyName("CÔNG TY TNHH CÔNG NGHỆ VNPT-IT")
