@@ -43,6 +43,8 @@ class SubscriptionServiceTest {
     @Mock
     private SubscriptionItemRepository subscriptionItemRepository;
     @Mock
+    private InvoiceService invoiceService;
+    @Mock
     private CustomerRepository customerRepository;
     @Mock
     private ServiceRepository serviceRepository;

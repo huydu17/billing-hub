@@ -46,8 +46,8 @@ public class DunningScheduledServiceImpl implements DunningScheduledService {
     private final EmailService emailService;
     private final AuditLogService auditLogService;
 
-    @Value("${billing.dunning.suspend-after-days:7}")
-    private int suspendAfterDays = 7;
+    @Value("${billing.dunning.suspend-after-days:15}")
+    private int suspendAfterDays = 15;
 
     /**
      * Tự động chạy lúc 00:00 mỗi đêm (hoặc theo cấu hình cron trong application.yml)
@@ -72,7 +72,7 @@ public class DunningScheduledServiceImpl implements DunningScheduledService {
         int suspendedCount = 0;
 
         boolean autoSuspendEnabled = isAutoSuspendEnabled();
-        int suspendThresholdDays = suspendAfterDays > 0 ? suspendAfterDays : 7;
+        int suspendThresholdDays = suspendAfterDays > 0 ? suspendAfterDays : 15;
 
         // ── 1. Quét chuyển hóa đơn ISSUED quá hạn sang OVERDUE ─────────────────
         List<Invoice> expiredInvoices = invoiceRepository.findByStatusAndDueDateLessThan(InvoiceStatus.ISSUED, today);
@@ -80,7 +80,7 @@ public class DunningScheduledServiceImpl implements DunningScheduledService {
             invoice.setStatus(InvoiceStatus.OVERDUE);
             invoiceRepository.save(invoice);
             overdueCount++;
-            String msg = String.format("Hóa đơn %s (Hạn: %s) đã quá hạn -> Chuyển sang trạng thái OVERDUE",
+            String msg = String.format("Hóa đơn %s (Hạn: %s) đã quá hạn -> Chuyển sang trạng thái Quá hạn",
                     invoice.getInvoiceNumber(), invoice.getDueDate());
             log.info(msg);
             details.add(msg);
@@ -141,7 +141,7 @@ public class DunningScheduledServiceImpl implements DunningScheduledService {
                     suspendedCount++;
                     recordAutoSuspendActivity(customer, invoice, daysOverdue);
                     String suspendMsg = String.format(
-                            "Khách hàng %s tự động chuyển sang SUSPENDED do hóa đơn %s quá hạn %d ngày",
+                            "Khách hàng %s tự động chuyển sang Tạm ngưng do hóa đơn %s quá hạn %d ngày",
                             customer.getName(), invoice.getInvoiceNumber(), daysOverdue);
                     log.warn(suspendMsg);
                     details.add(suspendMsg);

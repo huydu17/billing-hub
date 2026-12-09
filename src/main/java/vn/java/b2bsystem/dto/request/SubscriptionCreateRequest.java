@@ -30,4 +30,10 @@ public class SubscriptionCreateRequest {
     // Chuẩn Multi-Item Subscription: danh sách dịch vụ x số lượng x đơn giá ký kết
     @Valid
     private List<SubscriptionItemRequest> items;
+
+    // Thuê bao Trả trước (Prepaid): xuất hóa đơn kỳ đầu ngay khi tạo hợp đồng
+    private Boolean generateFirstInvoice;
+
+    // Nếu generateFirstInvoice = true: phát hành & gửi email ngay (ISSUED) hay tạo Bản nháp (DRAFT)
+    private Boolean issueFirstInvoiceImmediately;
 }

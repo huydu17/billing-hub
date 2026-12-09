@@ -57,6 +57,10 @@ public class InvoiceDTOMapper {
     public static InvoiceItemResponse fromInvoiceItem(InvoiceItem item) {
         if (item == null) return null;
 
+        java.math.BigDecimal resolvedTaxRate = item.getTaxRate() != null
+                ? item.getTaxRate()
+                : (item.getService() != null ? item.getService().getTaxRate() : null);
+
         return InvoiceItemResponse.builder()
                 .id(item.getId())
                 .serviceId(item.getService() != null ? item.getService().getId() : null)
@@ -66,6 +70,8 @@ public class InvoiceDTOMapper {
                 .quantity(item.getQuantity())
                 .unitPrice(item.getUnitPrice())
                 .amount(item.getAmount())
+                .taxRate(resolvedTaxRate)
+                .taxAmount(item.getTaxAmount())
                 .build();
     }
 }

@@ -61,10 +61,10 @@ public class InvoiceServiceImpl implements InvoiceService {
                 .orElseThrow(() -> new ApiException("Không tìm thấy khách hàng với mã ID: " + form.getCustomerId()));
 
         if (customer.getStatus() == CustomerStatus.SUSPENDED) {
-            throw new ApiException("Khách hàng '" + customer.getName() + "' đang bị tạm ngưng (SUSPENDED) do nợ quá hạn. Vui lòng thu hồi công nợ cũ trước khi lập hóa đơn mới.");
+            throw new ApiException("Khách hàng '" + customer.getName() + "' đang bị tạm ngưng do nợ quá hạn. Vui lòng thu hồi công nợ cũ trước khi lập hóa đơn mới.");
         }
         if (customer.getStatus() == CustomerStatus.CHURNED) {
-            throw new ApiException("Khách hàng '" + customer.getName() + "' đã ngừng sử dụng dịch vụ (CHURNED). Vui lòng kích hoạt lại hoặc đăng ký thuê bao mới trước khi lập hóa đơn.");
+            throw new ApiException("Khách hàng '" + customer.getName() + "' đã ngừng sử dụng dịch vụ. Vui lòng kích hoạt lại hoặc đăng ký thuê bao mới trước khi lập hóa đơn.");
         }
 
         Subscription subscription = null;
@@ -76,6 +76,8 @@ public class InvoiceServiceImpl implements InvoiceService {
         BigDecimal subtotal = BigDecimal.ZERO;
         List<InvoiceItem> itemsToSave = new ArrayList<>();
         Set<Long> seenServiceIds = new HashSet<>();
+
+        BigDecimal defaultTaxRate = form.getTaxRate() != null ? form.getTaxRate() : BigDecimal.valueOf(10);
 
         for (InvoiceItemRequest itemReq : form.getItems()) {
             vn.java.b2bsystem.entity.Service service = null;
@@ -91,6 +93,10 @@ public class InvoiceServiceImpl implements InvoiceService {
             }
 
             BigDecimal itemAmount = itemReq.getUnitPrice().multiply(BigDecimal.valueOf(itemReq.getQuantity()));
+            BigDecimal itemTaxRate = (service != null && service.getTaxRate() != null)
+                    ? service.getTaxRate()
+                    : (itemReq.getTaxRate() != null ? itemReq.getTaxRate() : defaultTaxRate);
+
             subtotal = subtotal.add(itemAmount);
 
             InvoiceItem item = InvoiceItem.builder()
@@ -99,15 +105,40 @@ public class InvoiceServiceImpl implements InvoiceService {
                     .quantity(itemReq.getQuantity())
                     .unitPrice(itemReq.getUnitPrice())
                     .amount(itemAmount)
+                    .taxRate(itemTaxRate)
                     .build();
             itemsToSave.add(item);
         }
 
-        // 2. Tính toán chiết khấu, thuế VAT và tổng tiền
+        // 2. Validate & phân bổ chiết khấu thương mại, tính thuế VAT chuẩn kế toán trên từng dòng dịch vụ
         BigDecimal discount = form.getDiscount() != null ? form.getDiscount() : BigDecimal.ZERO;
-        BigDecimal taxRate = form.getTaxRate() != null ? form.getTaxRate() : BigDecimal.valueOf(10);
+        if (discount.compareTo(BigDecimal.ZERO) < 0) {
+            throw new ApiException("Chiết khấu không được nhỏ hơn 0.");
+        }
+        if (discount.compareTo(subtotal) > 0) {
+            throw new ApiException("Chiết khấu không được vượt quá tổng tiền hàng.");
+        }
+
         BigDecimal taxableAmount = subtotal.subtract(discount).max(BigDecimal.ZERO);
-        BigDecimal taxAmount = taxableAmount.multiply(taxRate).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        BigDecimal totalTaxAmount = BigDecimal.ZERO;
+        for (InvoiceItem item : itemsToSave) {
+            BigDecimal lineTaxable = item.getAmount();
+            if (discount.compareTo(BigDecimal.ZERO) > 0 && subtotal.compareTo(BigDecimal.ZERO) > 0) {
+                lineTaxable = item.getAmount()
+                        .multiply(taxableAmount)
+                        .divide(subtotal, 6, RoundingMode.HALF_UP);
+            }
+            BigDecimal itemTaxAmount = lineTaxable
+                    .multiply(item.getTaxRate())
+                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+            item.setTaxAmount(itemTaxAmount);
+            totalTaxAmount = totalTaxAmount.add(itemTaxAmount);
+        }
+
+        BigDecimal taxRate = (taxableAmount.compareTo(BigDecimal.ZERO) > 0)
+                ? totalTaxAmount.multiply(BigDecimal.valueOf(100)).divide(taxableAmount, 2, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
+        BigDecimal taxAmount = totalTaxAmount;
         BigDecimal totalAmount = taxableAmount.add(taxAmount);
 
         // 3. Ngày tháng & Trạng thái

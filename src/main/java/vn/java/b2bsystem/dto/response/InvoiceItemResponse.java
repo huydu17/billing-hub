@@ -20,5 +20,7 @@ public class InvoiceItemResponse {
     private Integer quantity;
     private BigDecimal unitPrice;
     private BigDecimal amount;
+    private BigDecimal taxRate;
+    private BigDecimal taxAmount;
 }
 

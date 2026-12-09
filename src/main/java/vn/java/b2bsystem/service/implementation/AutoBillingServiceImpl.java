@@ -149,15 +149,17 @@ public class AutoBillingServiceImpl implements AutoBillingService {
                         subtotal = subtotal.add(lineAmount);
                         taxAmount = taxAmount.add(itemTax);
 
-                        String svcName = subItem.getService() != null ? subItem.getService().getName() : "Dịch vụ B2B";
+                        String svcName = subItem.getService() != null ? subItem.getService().getName() : "Dịch vụ doanh nghiệp";
                         itemSummaries.add(svcName + " x" + qty);
 
                         invoiceItemsToSave.add(InvoiceItem.builder()
                                 .service(subItem.getService())
-                                .description(String.format("%s — Kỳ cước %s (%s)", svcName, billingPeriod, sub.getBillingCycle()))
+                                .description(String.format("%s — Kỳ cước %s (%s)", svcName, billingPeriod, translateCycle(sub.getBillingCycle())))
                                 .quantity(qty)
                                 .unitPrice(unitPrice)
                                 .amount(lineAmount)
+                                .taxRate(itemTaxRate)
+                                .taxAmount(itemTax)
                                 .build());
                     }
                 } else {
@@ -168,14 +170,16 @@ public class AutoBillingServiceImpl implements AutoBillingService {
                     taxAmount = subtotal.multiply(primaryTaxRate)
                             .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
 
-                    String svcName = sub.getService() != null ? sub.getService().getName() : "Dịch vụ B2B";
+                    String svcName = sub.getService() != null ? sub.getService().getName() : "Dịch vụ doanh nghiệp";
                     itemSummaries.add(svcName);
                     invoiceItemsToSave.add(InvoiceItem.builder()
                             .service(sub.getService())
-                            .description(String.format("%s — Kỳ cước %s (%s)", svcName, billingPeriod, sub.getBillingCycle()))
+                            .description(String.format("%s — Kỳ cước %s (%s)", svcName, billingPeriod, translateCycle(sub.getBillingCycle())))
                             .quantity(1)
                             .unitPrice(subtotal)
                             .amount(subtotal)
+                            .taxRate(primaryTaxRate)
+                            .taxAmount(taxAmount)
                             .build());
                 }
 
@@ -190,7 +194,7 @@ public class AutoBillingServiceImpl implements AutoBillingService {
 
                 String serviceSummary = String.join(", ", itemSummaries);
                 String notes = String.format("Hóa đơn chốt cước tự động kỳ %s — Gói: %s (%s)",
-                        billingPeriod, serviceSummary, sub.getBillingCycle());
+                        billingPeriod, serviceSummary, translateCycle(sub.getBillingCycle()));
 
                 Invoice invoice = Invoice.builder()
                         .invoiceNumber(invoiceNumber)
@@ -292,6 +296,15 @@ public class AutoBillingServiceImpl implements AutoBillingService {
             case MONTHLY -> base.plusMonths(1);
             case QUARTERLY -> base.plusMonths(3);
             case YEARLY -> base.plusYears(1);
+        };
+    }
+
+    private String translateCycle(BillingCycle cycle) {
+        if (cycle == null) return "";
+        return switch (cycle) {
+            case MONTHLY -> "Hàng tháng";
+            case QUARTERLY -> "Hàng quý";
+            case YEARLY -> "Hàng năm";
         };
     }
 

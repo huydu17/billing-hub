@@ -78,6 +78,8 @@ public class SubscriptionDTOMapper {
                 .createdBy(UserSummaryDTOMapper.fromUser(subscription.getCreatedBy()))
                 .createdAt(subscription.getCreatedAt())
                 .updatedAt(subscription.getUpdatedAt())
+                .initialInvoiceId(subscription.getInitialInvoiceId())
+                .initialInvoiceNumber(subscription.getInitialInvoiceNumber())
                 .build();
     }
 }

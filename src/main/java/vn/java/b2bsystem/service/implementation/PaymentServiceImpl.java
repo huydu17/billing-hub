@@ -122,7 +122,7 @@ public class PaymentServiceImpl implements PaymentService {
                         .customer(customer)
                         .user(actor)
                         .action("AUTO_REACTIVATED_PAID")
-                        .notes("Hệ thống tự động chuyển trạng thái SUSPENDED -> " + targetStatus + " sau khi thanh toán đủ hóa đơn " + invoiceNumber)
+                        .notes("Hệ thống tự động khôi phục trạng thái khách hàng sau khi thanh toán đủ hóa đơn " + invoiceNumber)
                         .build());
             }
             auditLogService.logAction("Customer", customer.getId().toString(), "AUTO_REACTIVATE",

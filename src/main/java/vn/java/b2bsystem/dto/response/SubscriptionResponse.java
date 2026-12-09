@@ -39,6 +39,8 @@ public class SubscriptionResponse {
     private UserSummaryResponse createdBy;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    private Long initialInvoiceId;
+    private String initialInvoiceNumber;
 
     @Data
     @Builder

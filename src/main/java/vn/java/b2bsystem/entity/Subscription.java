@@ -82,4 +82,10 @@ public class Subscription {
     @EqualsAndHashCode.Exclude
     @OneToMany(mappedBy = "subscription", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     private List<SubscriptionItem> items = new ArrayList<>();
+
+    @Transient
+    private Long initialInvoiceId;
+
+    @Transient
+    private String initialInvoiceNumber;
 }

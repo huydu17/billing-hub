@@ -7,15 +7,19 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import vn.java.b2bsystem.dto.request.InvoiceCreateRequest;
+import vn.java.b2bsystem.dto.request.InvoiceItemRequest;
 import vn.java.b2bsystem.dto.request.SubscriptionCreateRequest;
 import vn.java.b2bsystem.dto.request.SubscriptionItemRequest;
 import vn.java.b2bsystem.entity.Customer;
 import vn.java.b2bsystem.entity.CustomerActivity;
+import vn.java.b2bsystem.dto.response.InvoiceResponse;
 import vn.java.b2bsystem.entity.Subscription;
 import vn.java.b2bsystem.entity.SubscriptionItem;
 import vn.java.b2bsystem.entity.User;
 import vn.java.b2bsystem.enumeration.BillingCycle;
 import vn.java.b2bsystem.enumeration.CustomerStatus;
+import vn.java.b2bsystem.enumeration.InvoiceStatus;
 import vn.java.b2bsystem.enumeration.SubscriptionStatus;
 import vn.java.b2bsystem.exception.ApiException;
 import vn.java.b2bsystem.repository.CustomerActivityRepository;
@@ -24,10 +28,12 @@ import vn.java.b2bsystem.repository.ServiceRepository;
 import vn.java.b2bsystem.repository.SubscriptionItemRepository;
 import vn.java.b2bsystem.repository.SubscriptionRepository;
 import vn.java.b2bsystem.service.AuditLogService;
+import vn.java.b2bsystem.service.InvoiceService;
 import vn.java.b2bsystem.service.SubscriptionService;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -46,6 +52,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     private final ServiceRepository serviceRepository;
     private final CustomerActivityRepository customerActivityRepository;
     private final AuditLogService auditLogService;
+    private final InvoiceService invoiceService;
 
     @Override
     public Subscription createSubscription(SubscriptionCreateRequest form, User authenticatedUser) {
@@ -54,7 +61,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .orElseThrow(() -> new ApiException("Không tìm thấy khách hàng với mã ID: " + form.getCustomerId()));
 
         if (customer.getStatus() == CustomerStatus.SUSPENDED) {
-            throw new ApiException("Khách hàng '" + customer.getName() + "' đang bị tạm ngưng (SUSPENDED) do nợ quá hạn. Vui lòng thanh toán công nợ trước khi đăng ký thuê bao mới.");
+            throw new ApiException("Khách hàng '" + customer.getName() + "' đang bị tạm ngưng do nợ quá hạn. Vui lòng thanh toán công nợ trước khi đăng ký thuê bao mới.");
         }
 
         LocalDate startDate = form.getStartDate() != null ? form.getStartDate() : LocalDate.now();
@@ -125,21 +132,76 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             customerRepository.save(customer);
             if (previousStatus == CustomerStatus.CHURNED) {
                 logCustomerActivity(customer, authenticatedUser, "CUSTOMER_REACTIVATED",
-                        "Khách hàng quay lại đăng ký thuê bao mới — tự động chuyển CHURNED -> ACTIVE.");
+                        "Khách hàng quay lại đăng ký thuê bao mới — tự động kích hoạt lại trạng thái Đang hoạt động.");
                 auditLogService.logAction("Customer", customer.getId().toString(), "WIN_BACK",
                         CustomerStatus.CHURNED.name(), CustomerStatus.ACTIVE.name(), authenticatedUser);
             }
         }
 
+        String cycleLabel = translateCycle(form.getBillingCycle());
         String summary = buildItemsSummary(itemsToSave, primaryService);
         logCustomerActivity(customer, authenticatedUser, "SUBSCRIPTION_CREATED",
-                "Đăng ký thuê bao (" + form.getBillingCycle() + "): " + summary);
+                "Đăng ký thuê bao (" + cycleLabel + "): " + summary);
 
         auditLogService.logAction("Subscription", savedSubscription.getId().toString(), "CREATE", null,
-                summary + " | Chu kỳ: " + form.getBillingCycle() + " | Tổng/kỳ: " + totalContractedPrice.toPlainString(),
+                summary + " | Chu kỳ: " + cycleLabel + " | Tổng/kỳ: " + totalContractedPrice.toPlainString(),
                 authenticatedUser);
 
+        // Nếu chọn Trả trước: tự động sinh hóa đơn kỳ đầu tiên ngay lập tức
+        if (Boolean.TRUE.equals(form.getGenerateFirstInvoice())) {
+            String firstBillingPeriod = resolveFirstBillingPeriod(startDate, form.getBillingCycle());
+            List<InvoiceItemRequest> invoiceItems = itemsToSave.stream().map(si -> {
+                InvoiceItemRequest req = new InvoiceItemRequest();
+                req.setServiceId(si.getService() != null ? si.getService().getId() : null);
+                String svcName = si.getService() != null ? si.getService().getName() : "Dịch vụ doanh nghiệp";
+                req.setDescription(String.format("%s — Kỳ cước đầu %s (%s)", svcName, firstBillingPeriod, cycleLabel));
+                req.setQuantity(si.getQuantity());
+                req.setUnitPrice(si.getUnitPrice());
+                req.setTaxRate(si.getService() != null ? si.getService().getTaxRate() : null);
+                return req;
+            }).collect(Collectors.toList());
+
+            InvoiceCreateRequest invoiceRequest = new InvoiceCreateRequest();
+            invoiceRequest.setCustomerId(customer.getId());
+            invoiceRequest.setSubscriptionId(savedSubscription.getId());
+            invoiceRequest.setBillingPeriod(firstBillingPeriod);
+            invoiceRequest.setDiscount(BigDecimal.ZERO);
+            invoiceRequest.setIssueDate(startDate);
+            invoiceRequest.setDueDate(startDate.plusDays(15));
+            invoiceRequest.setStatus(InvoiceStatus.DRAFT);
+            invoiceRequest.setNotes("Hóa đơn kỳ đầu (Trả trước) — Hợp đồng thuê bao #" + savedSubscription.getId()
+                    + " (" + cycleLabel + ")");
+            invoiceRequest.setItems(invoiceItems);
+
+            InvoiceResponse initialInvoice = invoiceService.createInvoice(invoiceRequest, authenticatedUser);
+            if (Boolean.TRUE.equals(form.getIssueFirstInvoiceImmediately())) {
+                initialInvoice = invoiceService.issueInvoice(initialInvoice.getId(), authenticatedUser);
+            }
+            savedSubscription.setInitialInvoiceId(initialInvoice.getId());
+            savedSubscription.setInitialInvoiceNumber(initialInvoice.getInvoiceNumber());
+        }
+
         return savedSubscription;
+    }
+
+    private String resolveFirstBillingPeriod(LocalDate startDate, BillingCycle cycle) {
+        if (cycle == BillingCycle.YEARLY) {
+            return String.valueOf(startDate.getYear());
+        }
+        if (cycle == BillingCycle.QUARTERLY) {
+            int quarter = ((startDate.getMonthValue() - 1) / 3) + 1;
+            return String.format("Q%d/%d", quarter, startDate.getYear());
+        }
+        return startDate.format(DateTimeFormatter.ofPattern("MM/yyyy"));
+    }
+
+    private String translateCycle(BillingCycle cycle) {
+        if (cycle == null) return "";
+        return switch (cycle) {
+            case MONTHLY -> "Hàng tháng";
+            case QUARTERLY -> "Hàng quý";
+            case YEARLY -> "Hàng năm";
+        };
     }
 
     @Override
@@ -191,7 +253,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             customer.setStatus(CustomerStatus.CHURNED);
             customerRepository.save(customer);
             logCustomerActivity(customer, authenticatedUser, "AUTO_CHURNED_NO_ACTIVE_SUB",
-                    "Khách hàng tự động chuyển sang CHURNED do không còn thuê bao ACTIVE nào.");
+                    "Khách hàng tự động chuyển sang Ngừng sử dụng do không còn thuê bao nào đang hoạt động.");
             auditLogService.logAction("Customer", customer.getId().toString(), "AUTO_CHURN",
                     oldCustomerStatus != null ? oldCustomerStatus.name() : "UNKNOWN",
                     CustomerStatus.CHURNED.name(), authenticatedUser);

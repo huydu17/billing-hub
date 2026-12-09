@@ -92,8 +92,9 @@ public class RoleServiceImpl implements RoleService {
             Role role = roleRepository.findByName(roleName)
                     .orElseThrow(() -> new ApiException("Không tìm thấy vai trò: " + roleName));
 
-            // Xóa toàn bộ liên kết quyền cũ của Role này
-            rolePermissionRepository.deleteByRoleId(role.getId());
+            // Xóa toàn bộ liên kết quyền cũ của Role này bằng batch delete và flush ngay
+            rolePermissionRepository.deleteAllInBatch(rolePermissionRepository.findByRoleId(role.getId()));
+            rolePermissionRepository.flush();
 
             // Lưu các quyền mới được tích chọn (true)
             Map<String, Boolean> perms = entry.getValue();

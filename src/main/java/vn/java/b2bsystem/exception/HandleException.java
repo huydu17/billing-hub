@@ -88,7 +88,11 @@ public class HandleException extends ResponseEntityExceptionHandler {
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ResponseError> dataIntegrityViolationException(DataIntegrityViolationException exception, HttpServletRequest request) {
         log.error("Data integrity violation: {}", exception.getMessage());
-        return createErrorResponse(CONFLICT, "Không thể xóa nhân viên này vì tài khoản đã có dữ liệu ràng buộc liên quan (khách hàng, hóa đơn, thuê bao...). Bạn nên dùng tính năng Khóa tài khoản.", request);
+        String path = request.getRequestURI();
+        if (path.contains("/users")) {
+            return createErrorResponse(CONFLICT, "Không thể xóa nhân viên này vì tài khoản đã có dữ liệu ràng buộc liên quan (khách hàng, hóa đơn, thuê bao...). Bạn nên dùng tính năng Khóa tài khoản.", request);
+        }
+        return createErrorResponse(CONFLICT, "Dữ liệu bị xung đột hoặc vi phạm ràng buộc toàn vẹn trong hệ thống.", request);
     }
 
     @ExceptionHandler(Exception.class)

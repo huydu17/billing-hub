@@ -118,7 +118,7 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
             Font totalValueFont = new Font(boldBase, 13, Font.NORMAL, ACCENT_RED);
 
             // 1. Header: Company Info & Invoice Metadata (đồng bộ 1-1 với InvoiceDetail.tsx)
-            PdfPTable headerTable = new PdfPTable(new float[]{1.25f, 1.0f});
+            PdfPTable headerTable = new PdfPTable(new float[]{0.95f, 1.3f});
             headerTable.setWidthPercentage(100);
             headerTable.setSpacingAfter(14f);
 
@@ -150,7 +150,12 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
 
             PdfPCell metaCell = noBorderCell();
             metaCell.setHorizontalAlignment(Element.ALIGN_RIGHT);
-            Paragraph titleP = new Paragraph("HÓA ĐƠN CƯỚC PHÍ DỊCH VỤ", titleFont);
+            boolean isDraft = invoice.getStatus() == InvoiceStatus.DRAFT;
+            String headerTitle = isDraft ? "HÓA ĐƠN NHÁP (CHƯA PHÁT HÀNH)" : "HÓA ĐƠN CƯỚC PHÍ DỊCH VỤ";
+            Font draftTitleFont = isDraft
+                    ? new Font(boldBase, 12.5f, Font.NORMAL, new Color(212, 107, 8))
+                    : titleFont;
+            Paragraph titleP = new Paragraph(headerTitle, draftTitleFont);
             titleP.setAlignment(Element.ALIGN_RIGHT);
             titleP.setSpacingAfter(6f);
             metaCell.addElement(titleP);
@@ -160,9 +165,11 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
             metaP.setLeading(15f);
             metaP.add(new Chunk("Số hóa đơn: ", mutedFont));
             metaP.add(new Chunk(safe(invoice.getInvoiceNumber()) + "\n", new Font(boldBase, 10.5f, Font.NORMAL, PRIMARY_BLUE)));
+            metaP.add(new Chunk("Trạng thái: ", mutedFont));
+            metaP.add(new Chunk(translateStatus(invoice.getStatus()) + "\n", statusFont(boldBase, invoice.getStatus())));
             metaP.add(new Chunk("Kỳ cước: ", mutedFont));
             metaP.add(new Chunk(safe(invoice.getBillingPeriod()) + "\n", boldFont));
-            metaP.add(new Chunk("Ngày phát hành: ", mutedFont));
+            metaP.add(new Chunk(isDraft ? "Ngày lập dự kiến: " : "Ngày phát hành: ", mutedFont));
             metaP.add(new Chunk(formatDate(invoice.getIssueDate()) + "\n", boldFont));
             metaP.add(new Chunk("Hạn thanh toán: ", mutedFont));
             Font dueFont = invoice.getStatus() == InvoiceStatus.OVERDUE
@@ -216,16 +223,17 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
                     normalFont, Color.WHITE, 3));
             document.add(custTable);
 
-            // 3. Invoice Items Table (nền xanh nhạt #f0f5ff + viền dưới xanh dương #1890ff)
-            PdfPTable itemsTable = new PdfPTable(new float[]{0.8f, 4.1f, 1.0f, 1.8f, 1.8f});
+            // 3. Invoice Items Table (6 cột đồng bộ 1-1 với Web)
+            PdfPTable itemsTable = new PdfPTable(new float[]{0.65f, 3.75f, 0.75f, 1.7f, 0.95f, 1.7f});
             itemsTable.setWidthPercentage(100);
             itemsTable.setSpacingAfter(18f);
 
             addTableHeader(itemsTable, "STT", Element.ALIGN_CENTER, tableHeaderFont);
             addTableHeader(itemsTable, "Tên dịch vụ", Element.ALIGN_LEFT, tableHeaderFont);
-            addTableHeader(itemsTable, "Số lượng", Element.ALIGN_CENTER, tableHeaderFont);
+            addTableHeader(itemsTable, "SL", Element.ALIGN_CENTER, tableHeaderFont);
             addTableHeader(itemsTable, "Đơn giá (VNĐ)", Element.ALIGN_RIGHT, tableHeaderFont);
-            addTableHeader(itemsTable, "Thành tiền (VNĐ)", Element.ALIGN_RIGHT, tableHeaderFont);
+            addTableHeader(itemsTable, "VAT (%)", Element.ALIGN_CENTER, tableHeaderFont);
+            addTableHeader(itemsTable, "Tiền hàng (VNĐ)", Element.ALIGN_RIGHT, tableHeaderFont);
 
             Collection<InvoiceItem> items = invoice.getItems();
             if (items != null && !items.isEmpty()) {
@@ -242,11 +250,18 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
                     addItemCell(itemsTable, String.valueOf(item.getQuantity() != null ? item.getQuantity() : 1),
                             Element.ALIGN_CENTER, normalFont);
                     addItemCell(itemsTable, formatCurrency(item.getUnitPrice()) + " đ", Element.ALIGN_RIGHT, normalFont);
+                    BigDecimal itemVat = item.getTaxRate() != null
+                            ? item.getTaxRate()
+                            : (item.getService() != null && item.getService().getTaxRate() != null
+                                ? item.getService().getTaxRate()
+                                : (invoice.getTaxRate() != null ? invoice.getTaxRate() : BigDecimal.valueOf(10)));
+                    addItemCell(itemsTable, itemVat.stripTrailingZeros().toPlainString() + "%",
+                            Element.ALIGN_CENTER, new Font(boldBase, 9f, Font.NORMAL, PRIMARY_BLUE));
                     addItemCell(itemsTable, formatCurrency(item.getAmount()) + " đ", Element.ALIGN_RIGHT, boldFont);
                 }
             } else {
                 PdfPCell emptyCell = new PdfPCell(new Phrase("Không có dòng chi tiết", mutedFont));
-                emptyCell.setColspan(5);
+                emptyCell.setColspan(6);
                 emptyCell.setHorizontalAlignment(Element.ALIGN_CENTER);
                 emptyCell.setPadding(14f);
                 emptyCell.setBorder(Rectangle.BOTTOM);
@@ -264,15 +279,13 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
 
             PdfPTable totalsTable = new PdfPTable(new float[]{1.25f, 1.0f});
             totalsTable.setWidthPercentage(100);
-            addTotalRow(totalsTable, "Cộng tiền hàng:", formatCurrency(invoice.getSubtotal()) + " đ", mutedFont, normalFont, false);
+            addTotalRow(totalsTable, "Cộng tiền hàng (chưa VAT):", formatCurrency(invoice.getSubtotal()) + " đ", mutedFont, normalFont, false);
             if (invoice.getDiscount() != null && invoice.getDiscount().compareTo(BigDecimal.ZERO) > 0) {
                 addTotalRow(totalsTable, "Chiết khấu giảm trừ:", "-" + formatCurrency(invoice.getDiscount()) + " đ",
                         new Font(regularBase, 9.5f, Font.NORMAL, ACCENT_GREEN),
                         new Font(regularBase, 9.5f, Font.NORMAL, ACCENT_GREEN), false);
             }
-            String taxLabel = String.format("Thuế suất VAT (%s%%):",
-                    invoice.getTaxRate() != null ? invoice.getTaxRate().stripTrailingZeros().toPlainString() : "10");
-            addTotalRow(totalsTable, taxLabel, formatCurrency(invoice.getTaxAmount()) + " đ", mutedFont, normalFont, false);
+            addTotalRow(totalsTable, "Tổng tiền thuế VAT:", formatCurrency(invoice.getTaxAmount()) + " đ", mutedFont, normalFont, false);
             addTotalRow(totalsTable, "Tổng thanh toán:", formatCurrency(invoice.getTotalAmount()) + " đ",
                     totalLabelFont, totalValueFont, true);
 
@@ -466,17 +479,20 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
         if (status == InvoiceStatus.ISSUED) {
             return new Font(boldBase, 9.5f, Font.NORMAL, PRIMARY_BLUE);
         }
+        if (status == InvoiceStatus.DRAFT) {
+            return new Font(boldBase, 9.5f, Font.NORMAL, new Color(212, 107, 8));
+        }
         return new Font(boldBase, 9.5f, Font.NORMAL, MUTED_TEXT);
     }
 
     private String translateStatus(InvoiceStatus status) {
         if (status == null) return "-";
         return switch (status) {
-            case DRAFT -> "Bản nháp (DRAFT)";
-            case ISSUED -> "Đã phát hành (ISSUED)";
-            case PAID -> "Đã thanh toán (PAID)";
-            case OVERDUE -> "Quá hạn (OVERDUE)";
-            case CANCELLED -> "Đã hủy (CANCELLED)";
+            case DRAFT -> "Bản nháp (Chưa phát hành)";
+            case ISSUED -> "Đã phát hành";
+            case PAID -> "Đã thanh toán";
+            case OVERDUE -> "Quá hạn thanh toán";
+            case CANCELLED -> "Đã hủy";
         };
     }
 

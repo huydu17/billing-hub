@@ -21,5 +21,8 @@ public class InvoiceItemRequest {
     @NotNull(message = "Đơn giá không được để trống")
     @DecimalMin(value = "0.0", message = "Đơn giá không được âm")
     private BigDecimal unitPrice;
+
+    @DecimalMin(value = "0.0", message = "Thuế suất không được âm")
+    private BigDecimal taxRate;
 }
 
