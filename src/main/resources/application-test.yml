@@ -1,0 +1,34 @@
+spring:
+  flyway:
+    enabled: false
+  jpa:
+    hibernate:
+      ddl-auto: none
+
+twilio:
+  enabled: false
+
+aws:
+  s3:
+    enabled: false
+
+application:
+  admin:
+    default-email: admin@test.billinghub.vn
+    default-password: TestAdmin123@
+
+jwt:
+  secret: billing-hub-test-only-secret-key-at-least-64-characters-long-123456
+
+billing:
+  dunning:
+    enabled: false
+  auto-invoicing:
+    enabled: false
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+

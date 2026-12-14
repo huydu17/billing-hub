@@ -59,6 +59,7 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
             "C:/Windows/Fonts/arial.ttf",
             "C:/Windows/Fonts/tahoma.ttf",
             "C:/Windows/Fonts/segoeui.ttf",
+            "/usr/share/fonts/dejavu/DejaVuSans.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
             "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
             "/usr/share/fonts/truetype/freefont/FreeSans.ttf"
@@ -68,6 +69,7 @@ public class InvoicePdfServiceImpl implements InvoicePdfService {
             "C:/Windows/Fonts/arialbd.ttf",
             "C:/Windows/Fonts/tahomabd.ttf",
             "C:/Windows/Fonts/segoeuib.ttf",
+            "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
             "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
             "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf"

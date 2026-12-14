@@ -19,6 +19,8 @@ public class Constants {
             "/swagger-ui.html",
             "/swagger-resources/**",
             "/webjars/**",
+            "/actuator/health",
+            "/actuator/health/**",
             "/error"
     };
     public static final String[] PUBLIC_ROUTES = {

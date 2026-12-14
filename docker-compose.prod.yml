@@ -1,0 +1,66 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: billinghub-mysql
+    restart: unless-stopped
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
+      MYSQL_DATABASE: ${DB_NAME:-billing_hub}
+      TZ: Asia/Ho_Chi_Minh
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - billing-hub-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: billinghub-redis
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    networks:
+      - billing-hub-net
+
+  billinghub:
+    image: ${DOCKERHUB_USERNAME}/billing-hub-be:latest
+    container_name: billinghub-backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_HOST: mysql
+      REDIS_HOST: redis
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - billing-hub-net
+
+  frontend:
+    image: ${DOCKERHUB_USERNAME}/billing-hub-fe:latest
+    container_name: billinghub-frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - billinghub
+    networks:
+      - billing-hub-net
+
+volumes:
+  mysql_data:
+  redis_data:
+
+networks:
+  billing-hub-net:
+    name: billing-hub-net
+    driver: bridge

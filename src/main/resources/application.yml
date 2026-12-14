@@ -1,3 +1,108 @@
+server:
+  port: ${PORT:8081}
+  forward-headers-strategy: native
+
 spring:
+  config:
+    import: optional:file:.env[.properties]
   profiles:
-    active: @spring.profiles.active@
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  application:
+    name: billing-hub
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:billing_hub}?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Ho_Chi_Minh&useSSL=${DB_USE_SSL:false}&allowPublicKeyRetrieval=${DB_ALLOW_PUBLIC_KEY_RETRIEVAL:true}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD}
+
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    baseline-on-migrate: true
+
+  jpa:
+    open-in-view: false
+    show-sql: ${JPA_SHOW_SQL:false}
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:validate}
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+
+  mail:
+    host: ${MAIL_HOST:smtp.ethereal.email}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
+      mail.smtp.starttls.required: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  health:
+    mail:
+      enabled: false
+
+application:
+  client:
+    url: ${CLIENT_URL:http://localhost:5173}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  admin:
+    default-email: ${ADMIN_DEFAULT_EMAIL:admin@billinghub.vn}
+    default-password: ${ADMIN_DEFAULT_PASSWORD}
+
+jwt:
+  secret: ${JWT_SECRET}
+
+billing:
+  dunning:
+    cron: ${DUNNING_CRON:0 0 0 * * ?}
+    enabled: ${DUNNING_ENABLED:true}
+    suspend-after-days: ${DUNNING_SUSPEND_DAYS:7}
+  auto-invoicing:
+    cron: ${AUTO_INVOICING_CRON:0 0 1 * * ?}
+    enabled: ${AUTO_INVOICING_ENABLED:true}
+    auto-issue: ${AUTO_INVOICING_AUTO_ISSUE:true}
+
+twilio:
+  enabled: ${TWILIO_ENABLED:false}
+  sid-key: ${TWILIO_SID:}
+  token-key: ${TWILIO_TOKEN:}
+  from-number: ${TWILIO_FROM:}
+
+aws:
+  s3:
+    enabled: ${AWS_S3_ENABLED:false}
+    access-key: ${AWS_ACCESS_KEY:}
+    secret-key: ${AWS_SECRET_KEY:}
+    region: ${AWS_REGION:ap-southeast-1}
+    bucket-name: ${AWS_S3_BUCKET:}
+    public-url-prefix: ${AWS_S3_PUBLIC_URL_PREFIX:}
+
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:false}
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
+    path: /swagger-ui.html
+    operations-sorter: method
+    tags-sorter: alpha
+
+logging:
+  level:
+    root: INFO
+    vn.java.b2bsystem: INFO
+    org.hibernate.SQL: WARN
+    org.springframework.security: WARN
