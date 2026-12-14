@@ -199,7 +199,7 @@ public class InvoiceServiceTest {
         request.setItems(List.of(item));
 
         ApiException ex = assertThrows(ApiException.class, () -> invoiceService.createInvoice(request, adminUser));
-        assertTrue(ex.getMessage().contains("SUSPENDED"));
+        assertTrue(ex.getMessage().contains("tạm ngưng"));
         verify(invoiceRepository, never()).save(any(Invoice.class));
     }
 
@@ -218,7 +218,7 @@ public class InvoiceServiceTest {
         request.setItems(List.of(item));
 
         ApiException ex = assertThrows(ApiException.class, () -> invoiceService.createInvoice(request, adminUser));
-        assertTrue(ex.getMessage().contains("CHURNED"));
+        assertTrue(ex.getMessage().contains("ngừng sử dụng"));
         verify(invoiceRepository, never()).save(any(Invoice.class));
     }
 

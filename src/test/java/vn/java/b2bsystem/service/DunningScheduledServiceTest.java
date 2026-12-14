@@ -204,8 +204,8 @@ public class DunningScheduledServiceTest {
     }
 
     @Test
-    @DisplayName("Auto-Suspend: Tự động khóa khách hàng ACTIVE khi hóa đơn quá hạn >= 7 ngày và autoSuspend=true")
-    void testAutoSuspendCustomer_WhenOverdue7Days() {
+    @DisplayName("Auto-Suspend: Tự động khóa khách hàng ACTIVE khi hóa đơn quá hạn >= 15 ngày và autoSuspend=true")
+    void testAutoSuspendCustomer_WhenOverdue15Days() {
         LocalDate today = LocalDate.now();
         Customer activeCustomer = Customer.builder()
                 .id(20L)
@@ -215,13 +215,13 @@ public class DunningScheduledServiceTest {
                 .type(CustomerType.ENTERPRISE)
                 .build();
 
-        Invoice overdue7Days = Invoice.builder()
+        Invoice overdue15Days = Invoice.builder()
                 .id(5L)
                 .invoiceNumber("INV-202610-0005")
                 .customer(activeCustomer)
                 .totalAmount(new BigDecimal("10000000"))
                 .status(InvoiceStatus.OVERDUE)
-                .dueDate(today.minusDays(7))
+                .dueDate(today.minusDays(15))
                 .createdBy(adminUser)
                 .build();
 
@@ -230,7 +230,7 @@ public class DunningScheduledServiceTest {
         when(invoiceRepository.findByStatusAndDueDateLessThan(InvoiceStatus.ISSUED, today))
                 .thenReturn(Collections.emptyList());
         when(invoiceRepository.findUnpaidInvoicesForDunning())
-                .thenReturn(List.of(overdue7Days));
+                .thenReturn(List.of(overdue15Days));
         when(paymentRepository.sumAmountByInvoiceIdAndStatus(eq(5L), eq(PaymentStatus.CONFIRMED)))
                 .thenReturn(BigDecimal.ZERO);
 
@@ -242,8 +242,8 @@ public class DunningScheduledServiceTest {
     }
 
     @Test
-    @DisplayName("Auto-Suspend: Vẫn tự động khóa khách hàng ACTIVE khi hóa đơn quá hạn 12 ngày (không rơi vào mốc gửi mail)")
-    void testAutoSuspendCustomer_WhenOverdue12DaysNonMilestone() {
+    @DisplayName("Auto-Suspend: Vẫn tự động khóa khách hàng ACTIVE khi hóa đơn quá hạn 18 ngày (không rơi vào mốc gửi mail)")
+    void testAutoSuspendCustomer_WhenOverdue18DaysNonMilestone() {
         LocalDate today = LocalDate.now();
         Customer activeCustomer = Customer.builder()
                 .id(21L)
@@ -253,13 +253,13 @@ public class DunningScheduledServiceTest {
                 .type(CustomerType.ENTERPRISE)
                 .build();
 
-        Invoice overdue12Days = Invoice.builder()
+        Invoice overdue18Days = Invoice.builder()
                 .id(6L)
                 .invoiceNumber("INV-202610-0006")
                 .customer(activeCustomer)
                 .totalAmount(new BigDecimal("15000000"))
                 .status(InvoiceStatus.OVERDUE)
-                .dueDate(today.minusDays(12))
+                .dueDate(today.minusDays(18))
                 .createdBy(adminUser)
                 .build();
 
@@ -268,7 +268,7 @@ public class DunningScheduledServiceTest {
         when(invoiceRepository.findByStatusAndDueDateLessThan(InvoiceStatus.ISSUED, today))
                 .thenReturn(Collections.emptyList());
         when(invoiceRepository.findUnpaidInvoicesForDunning())
-                .thenReturn(List.of(overdue12Days));
+                .thenReturn(List.of(overdue18Days));
         when(paymentRepository.sumAmountByInvoiceIdAndStatus(eq(6L), eq(PaymentStatus.CONFIRMED)))
                 .thenReturn(BigDecimal.ZERO);
 

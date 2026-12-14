@@ -304,7 +304,7 @@ class SubscriptionServiceTest {
         when(customerRepository.findById(10L)).thenReturn(Optional.of(leadCustomer));
 
         ApiException ex = assertThrows(ApiException.class, () -> subscriptionService.createSubscription(req, saleUser));
-        assertTrue(ex.getMessage().contains("SUSPENDED"));
+        assertTrue(ex.getMessage().contains("tạm ngưng"));
         verify(subscriptionRepository, never()).save(any());
     }
 
