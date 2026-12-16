@@ -35,6 +35,28 @@ spring:
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
 
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:billinghub}
+    password: ${RABBITMQ_PASSWORD:billinghub123}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        auto-startup: ${RABBITMQ_ENABLED:true}
+        acknowledge-mode: auto
+        prefetch: 5
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 2000ms
+          multiplier: 2.0
+          max-interval: 10000ms
+
   mail:
     host: ${MAIL_HOST:smtp.ethereal.email}
     port: ${MAIL_PORT:587}
@@ -53,6 +75,8 @@ management:
   health:
     mail:
       enabled: false
+    rabbit:
+      enabled: ${RABBITMQ_ENABLED:true}
 
 application:
   client:
@@ -67,10 +91,12 @@ jwt:
   secret: ${JWT_SECRET}
 
 billing:
+  rabbitmq:
+    enabled: ${RABBITMQ_ENABLED:true}
   dunning:
     cron: ${DUNNING_CRON:0 0 0 * * ?}
     enabled: ${DUNNING_ENABLED:true}
-    suspend-after-days: ${DUNNING_SUSPEND_DAYS:7}
+    suspend-after-days: ${DUNNING_SUSPEND_DAYS:15}
   auto-invoicing:
     cron: ${AUTO_INVOICING_CRON:0 0 1 * * ?}
     enabled: ${AUTO_INVOICING_ENABLED:true}

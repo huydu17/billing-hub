@@ -3,6 +3,7 @@ package vn.java.b2bsystem.service.implementation;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +20,7 @@ import vn.java.b2bsystem.enumeration.BillingCycle;
 import vn.java.b2bsystem.enumeration.CustomerStatus;
 import vn.java.b2bsystem.enumeration.InvoiceStatus;
 import vn.java.b2bsystem.enumeration.SubscriptionStatus;
+import vn.java.b2bsystem.messaging.event.InvoiceIssuedEvent;
 import vn.java.b2bsystem.repository.CustomerActivityRepository;
 import vn.java.b2bsystem.repository.InvoiceItemRepository;
 import vn.java.b2bsystem.repository.InvoiceRepository;
@@ -27,8 +29,6 @@ import vn.java.b2bsystem.repository.SystemSettingRepository;
 import vn.java.b2bsystem.repository.UserRepository;
 import vn.java.b2bsystem.service.AuditLogService;
 import vn.java.b2bsystem.service.AutoBillingService;
-import vn.java.b2bsystem.service.EmailService;
-import vn.java.b2bsystem.service.InvoicePdfService;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -49,8 +49,7 @@ public class AutoBillingServiceImpl implements AutoBillingService {
     private final SystemSettingRepository systemSettingRepository;
     private final UserRepository userRepository;
     private final AuditLogService auditLogService;
-    private final InvoicePdfService invoicePdfService;
-    private final EmailService emailService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Value("${billing.auto-invoicing.enabled:true}")
     private boolean autoInvoicingEnabled;
@@ -240,19 +239,16 @@ public class AutoBillingServiceImpl implements AutoBillingService {
                 generatedCount++;
                 generatedInvoiceNumbers.add(invoiceNumber);
 
-                // Nếu phát hành ngay -> render PDF & gửi Email cho khách hàng
+                // Nếu phát hành ngay -> đẩy sự kiện sang RabbitMQ (AFTER_COMMIT) để render PDF & gửi Email bất đồng bộ
                 if (autoIssue && autoSendEmail && customer.getEmail() != null && !customer.getEmail().isBlank()) {
-                    try {
-                        byte[] pdfBytes = invoicePdfService.generateInvoicePdf(savedInvoice);
-                        emailService.sendInvoiceIssuedEmail(savedInvoice, pdfBytes);
-                        issuedAndEmailedCount++;
-                        details.add(String.format("Đã tạo & phát hành + gửi email PDF hóa đơn %s cho %s (%s VNĐ)",
-                                invoiceNumber, customer.getName(), totalAmount.toPlainString()));
-                    } catch (Exception mailEx) {
-                        log.warn("Đã tạo hóa đơn {} nhưng gửi email PDF thất bại: {}", invoiceNumber, mailEx.getMessage());
-                        details.add(String.format("Đã tạo & phát hành hóa đơn %s cho %s (lỗi gửi email: %s)",
-                                invoiceNumber, customer.getName(), mailEx.getMessage()));
-                    }
+                    eventPublisher.publishEvent(InvoiceIssuedEvent.of(
+                            savedInvoice.getId(),
+                            invoiceNumber,
+                            customer.getEmail()
+                    ));
+                    issuedAndEmailedCount++;
+                    details.add(String.format("Đã tạo & phát hành + đưa vào hàng đợi gửi email PDF hóa đơn %s cho %s (%s VNĐ)",
+                            invoiceNumber, customer.getName(), totalAmount.toPlainString()));
                 } else {
                     details.add(String.format("Đã tạo hóa đơn %s [%s] cho %s — Kỳ %s (%s VNĐ)",
                             invoiceNumber, status, customer.getName(), billingPeriod, totalAmount.toPlainString()));

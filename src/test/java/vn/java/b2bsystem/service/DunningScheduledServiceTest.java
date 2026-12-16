@@ -4,9 +4,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import vn.java.b2bsystem.dto.response.DunningBatchResult;
 import vn.java.b2bsystem.entity.Customer;
 import vn.java.b2bsystem.entity.Invoice;
@@ -16,6 +18,7 @@ import vn.java.b2bsystem.enumeration.CustomerStatus;
 import vn.java.b2bsystem.enumeration.CustomerType;
 import vn.java.b2bsystem.enumeration.InvoiceStatus;
 import vn.java.b2bsystem.enumeration.PaymentStatus;
+import vn.java.b2bsystem.messaging.event.DunningReminderEvent;
 import vn.java.b2bsystem.repository.CustomerActivityRepository;
 import vn.java.b2bsystem.repository.CustomerRepository;
 import vn.java.b2bsystem.repository.InvoiceRepository;
@@ -58,7 +61,7 @@ public class DunningScheduledServiceTest {
     private UserRepository userRepository;
 
     @Mock
-    private EmailService emailService;
+    private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private DunningScheduledServiceImpl dunningScheduledService;
@@ -135,14 +138,15 @@ public class DunningScheduledServiceTest {
         assertEquals(1, result.getReminderEmailsSentCount());
         assertEquals(0, result.getSkippedDueToAntiSpamCount());
         assertNotNull(invoice.getLastReminderSentAt());
-        verify(emailService, times(1)).sendInvoiceReminderEmail(
-                eq("Công ty CP FPT"),
-                eq("finance@fpt.com.vn"),
-                eq("INV-202610-0002"),
-                eq("5000000"),
-                eq(today.plusDays(3).toString()),
-                contains("Sắp đến hạn trong 3 ngày")
-        );
+        ArgumentCaptor<DunningReminderEvent> eventCaptor = ArgumentCaptor.forClass(DunningReminderEvent.class);
+        verify(eventPublisher, times(1)).publishEvent(eventCaptor.capture());
+        DunningReminderEvent published = eventCaptor.getValue();
+        assertEquals("Công ty CP FPT", published.getCustomerName());
+        assertEquals("finance@fpt.com.vn", published.getCustomerEmail());
+        assertEquals("INV-202610-0002", published.getInvoiceNumber());
+        assertEquals("5000000", published.getRemainingAmount());
+        assertEquals(today.plusDays(3).toString(), published.getDueDate());
+        assertTrue(published.getMilestoneText().contains("Sắp đến hạn trong 3 ngày"));
         verify(customerActivityRepository, times(1)).save(any());
     }
 
@@ -172,7 +176,7 @@ public class DunningScheduledServiceTest {
 
         assertEquals(0, result.getReminderEmailsSentCount());
         assertEquals(1, result.getSkippedDueToAntiSpamCount());
-        verify(emailService, never()).sendInvoiceReminderEmail(any(), any(), any(), any(), any(), any());
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
     }
 
     @Test
@@ -200,7 +204,7 @@ public class DunningScheduledServiceTest {
         DunningBatchResult result = dunningScheduledService.executeDunningJob();
 
         assertEquals(0, result.getReminderEmailsSentCount());
-        verify(emailService, never()).sendInvoiceReminderEmail(any(), any(), any(), any(), any(), any());
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
     }
 
     @Test

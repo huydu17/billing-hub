@@ -9,5 +9,7 @@ public interface EmailService {
     void sendInvitationEmail(String firstName, String email, String roleName, String setPasswordUrl);
     void sendDebtReminderEmail(String customerName, String email, String totalDebt, String overdueAmount);
     void sendInvoiceReminderEmail(String customerName, String email, String invoiceNumber, String remainingAmount, String dueDate, String milestoneText);
+    void sendInvoiceReminderEmailSync(String customerName, String email, String invoiceNumber, String remainingAmount, String dueDate, String milestoneText);
     void sendInvoiceIssuedEmail(Invoice invoice, byte[] pdfAttachment);
+    void sendInvoiceIssuedEmailSync(Invoice invoice, byte[] pdfAttachment);
 }

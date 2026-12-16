@@ -3,6 +3,7 @@ package vn.java.b2bsystem.service.implementation;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,6 +16,7 @@ import vn.java.b2bsystem.entity.User;
 import vn.java.b2bsystem.enumeration.CustomerStatus;
 import vn.java.b2bsystem.enumeration.InvoiceStatus;
 import vn.java.b2bsystem.enumeration.PaymentStatus;
+import vn.java.b2bsystem.messaging.event.DunningReminderEvent;
 import vn.java.b2bsystem.repository.CustomerActivityRepository;
 import vn.java.b2bsystem.repository.CustomerRepository;
 import vn.java.b2bsystem.repository.InvoiceRepository;
@@ -23,7 +25,6 @@ import vn.java.b2bsystem.repository.SystemSettingRepository;
 import vn.java.b2bsystem.repository.UserRepository;
 import vn.java.b2bsystem.service.AuditLogService;
 import vn.java.b2bsystem.service.DunningScheduledService;
-import vn.java.b2bsystem.service.EmailService;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -43,7 +44,7 @@ public class DunningScheduledServiceImpl implements DunningScheduledService {
     private final CustomerActivityRepository customerActivityRepository;
     private final SystemSettingRepository systemSettingRepository;
     private final UserRepository userRepository;
-    private final EmailService emailService;
+    private final ApplicationEventPublisher eventPublisher;
     private final AuditLogService auditLogService;
 
     @Value("${billing.dunning.suspend-after-days:15}")
@@ -109,21 +110,22 @@ public class DunningScheduledServiceImpl implements DunningScheduledService {
                     skippedCount++;
                     log.debug("Hóa đơn {} đã được gửi email hôm nay -> Bỏ qua chống spam", invoice.getInvoiceNumber());
                 } else {
-                    emailService.sendInvoiceReminderEmail(
+                    eventPublisher.publishEvent(DunningReminderEvent.of(
+                            invoice.getId(),
                             customer.getName(),
                             customer.getEmail(),
                             invoice.getInvoiceNumber(),
                             remaining.toPlainString(),
                             invoice.getDueDate().toString(),
                             milestoneText
-                    );
+                    ));
 
                     invoice.setLastReminderSentAt(LocalDateTime.now());
                     invoiceRepository.save(invoice);
                     recordCrmActivity(invoice, milestoneText, remaining);
 
                     reminderSentCount++;
-                    String sentMsg = String.format("Đã gửi email nhắc nợ cho hóa đơn %s (%s) tới: %s. Còn nợ: %s VNĐ",
+                    String sentMsg = String.format("Đã đưa vào hàng đợi gửi email nhắc nợ cho hóa đơn %s (%s) tới: %s. Còn nợ: %s VNĐ",
                             invoice.getInvoiceNumber(), milestoneText, customer.getEmail(), remaining);
                     log.info(sentMsg);
                     details.add(sentMsg);

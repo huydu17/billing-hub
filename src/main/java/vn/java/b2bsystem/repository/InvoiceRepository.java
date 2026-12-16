@@ -18,6 +18,13 @@ import java.util.Optional;
 public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
     Optional<Invoice> findByInvoiceNumber(String invoiceNumber);
 
+    @Query("SELECT DISTINCT i FROM Invoice i " +
+           "LEFT JOIN FETCH i.customer " +
+           "LEFT JOIN FETCH i.items it " +
+           "LEFT JOIN FETCH it.service " +
+           "WHERE i.id = :id")
+    Optional<Invoice> findByIdWithDetails(@Param("id") Long id);
+
     boolean existsBySubscriptionIdAndBillingPeriod(Long subscriptionId, String billingPeriod);
 
     boolean existsByCustomerIdAndStatus(Long customerId, InvoiceStatus status);

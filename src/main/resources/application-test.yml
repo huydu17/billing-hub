@@ -4,6 +4,15 @@ spring:
   jpa:
     hibernate:
       ddl-auto: none
+  rabbitmq:
+    listener:
+      simple:
+        auto-startup: false
+
+management:
+  health:
+    rabbit:
+      enabled: false
 
 twilio:
   enabled: false
@@ -21,6 +30,8 @@ jwt:
   secret: billing-hub-test-only-secret-key-at-least-64-characters-long-123456
 
 billing:
+  rabbitmq:
+    enabled: false
   dunning:
     enabled: false
   auto-invoicing:

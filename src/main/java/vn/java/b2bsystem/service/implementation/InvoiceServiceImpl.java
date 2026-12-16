@@ -2,6 +2,7 @@ package vn.java.b2bsystem.service.implementation;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -17,10 +18,10 @@ import vn.java.b2bsystem.enumeration.CustomerStatus;
 import vn.java.b2bsystem.enumeration.InvoiceStatus;
 import vn.java.b2bsystem.enumeration.PaymentStatus;
 import vn.java.b2bsystem.exception.ApiException;
+import vn.java.b2bsystem.messaging.event.InvoiceIssuedEvent;
 import vn.java.b2bsystem.repository.*;
 import vn.java.b2bsystem.service.AuditLogService;
 import vn.java.b2bsystem.service.EmailService;
-import vn.java.b2bsystem.service.InvoicePdfService;
 import vn.java.b2bsystem.service.InvoiceService;
 
 import java.math.BigDecimal;
@@ -51,8 +52,8 @@ public class InvoiceServiceImpl implements InvoiceService {
     private final PaymentRepository paymentRepository;
     private final SystemSettingRepository systemSettingRepository;
     private final EmailService emailService;
-    private final InvoicePdfService invoicePdfService;
     private final AuditLogService auditLogService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     public InvoiceResponse createInvoice(InvoiceCreateRequest form, User authenticatedUser) {
@@ -246,7 +247,7 @@ public class InvoiceServiceImpl implements InvoiceService {
                 || invoice.getCustomer().getEmail().isBlank()) {
             return;
         }
-        if (emailService == null || invoicePdfService == null) {
+        if (eventPublisher == null) {
             return;
         }
         boolean autoSendEmail = true;
@@ -260,13 +261,11 @@ public class InvoiceServiceImpl implements InvoiceService {
             log.info("Tự động gửi email đang tắt trong SystemSetting — bỏ qua gửi email hóa đơn {}", invoice.getInvoiceNumber());
             return;
         }
-        try {
-            byte[] pdfBytes = invoicePdfService.generateInvoicePdf(invoice);
-            emailService.sendInvoiceIssuedEmail(invoice, pdfBytes);
-        } catch (Exception ex) {
-            log.warn("Phát hành hóa đơn {} thành công nhưng gửi email kèm PDF thất bại: {}",
-                    invoice.getInvoiceNumber(), ex.getMessage());
-        }
+        eventPublisher.publishEvent(InvoiceIssuedEvent.of(
+                invoice.getId(),
+                invoice.getInvoiceNumber(),
+                invoice.getCustomer().getEmail()
+        ));
     }
 
     @Override

@@ -150,6 +150,18 @@ public class EmailServiceImpl implements EmailService {
     @Async
     public void sendInvoiceReminderEmail(String customerName, String email, String invoiceNumber,
                                          String remainingAmount, String dueDate, String milestoneText) {
+        doSendInvoiceReminderEmail(customerName, email, invoiceNumber, remainingAmount, dueDate, milestoneText, false);
+    }
+
+    @Override
+    public void sendInvoiceReminderEmailSync(String customerName, String email, String invoiceNumber,
+                                             String remainingAmount, String dueDate, String milestoneText) {
+        doSendInvoiceReminderEmail(customerName, email, invoiceNumber, remainingAmount, dueDate, milestoneText, true);
+    }
+
+    private void doSendInvoiceReminderEmail(String customerName, String email, String invoiceNumber,
+                                            String remainingAmount, String dueDate, String milestoneText,
+                                            boolean rethrowOnFailure) {
         String safeInv = escapeHtml(invoiceNumber != null ? invoiceNumber : "");
         String safeMilestone = escapeHtml(milestoneText != null ? milestoneText : "Cần thanh toán");
         String subject = String.format("BillingHub — Thông báo thanh toán hóa đơn %s (%s)", invoiceNumber, milestoneText);
@@ -173,12 +185,21 @@ public class EmailServiceImpl implements EmailService {
                     "Nếu Quý khách đã hoàn tất chuyển khoản trong vòng 24 giờ qua, xin vui lòng bỏ qua thư này.");
 
         String html = buildEmailLayout("Nhắc thanh toán hóa đơn", headerColor, content);
-        sendHtmlEmail(email, subject, html, "NHẮC NỢ HÓA ĐƠN " + invoiceNumber, null, null);
+        sendHtmlEmail(email, subject, html, "NHẮC NỢ HÓA ĐƠN " + invoiceNumber, null, null, rethrowOnFailure);
     }
 
     @Override
     @Async
     public void sendInvoiceIssuedEmail(Invoice invoice, byte[] pdfAttachment) {
+        doSendInvoiceIssuedEmail(invoice, pdfAttachment, false);
+    }
+
+    @Override
+    public void sendInvoiceIssuedEmailSync(Invoice invoice, byte[] pdfAttachment) {
+        doSendInvoiceIssuedEmail(invoice, pdfAttachment, true);
+    }
+
+    private void doSendInvoiceIssuedEmail(Invoice invoice, byte[] pdfAttachment, boolean rethrowOnFailure) {
         if (invoice == null || invoice.getCustomer() == null
                 || invoice.getCustomer().getEmail() == null || invoice.getCustomer().getEmail().isBlank()) {
             log.warn("Không thể gửi email phát hành hóa đơn vì khách hàng chưa có email.");
@@ -217,7 +238,7 @@ public class EmailServiceImpl implements EmailService {
         String attachmentName = (pdfAttachment != null && pdfAttachment.length > 0)
                 ? "Hoa_don_" + invoiceNumber + ".pdf"
                 : null;
-        sendHtmlEmail(toEmail, subject, html, "PHÁT HÀNH HÓA ĐƠN " + invoiceNumber, pdfAttachment, attachmentName);
+        sendHtmlEmail(toEmail, subject, html, "PHÁT HÀNH HÓA ĐƠN " + invoiceNumber, pdfAttachment, attachmentName, rethrowOnFailure);
     }
 
     // ── Shared HTML Email Template Builders ──────────────────────────────────
@@ -342,6 +363,11 @@ public class EmailServiceImpl implements EmailService {
 
     private void sendHtmlEmail(String toEmail, String subject, String htmlBody, String type,
                                byte[] attachmentBytes, String attachmentFilename) {
+        sendHtmlEmail(toEmail, subject, htmlBody, type, attachmentBytes, attachmentFilename, false);
+    }
+
+    private void sendHtmlEmail(String toEmail, String subject, String htmlBody, String type,
+                               byte[] attachmentBytes, String attachmentFilename, boolean rethrowOnFailure) {
         if (fromEmail == null || fromEmail.isBlank()) {
             log.info("[DEV MAIL SKIPPED - chưa cấu hình MAIL_USERNAME] Email [{}] tới {}: {}", type, toEmail, subject);
             return;
@@ -362,6 +388,9 @@ public class EmailServiceImpl implements EmailService {
             log.info("Email [{}] đã được gửi thành công tới: {}", type, toEmail);
         } catch (Exception exception) {
             log.error("Không thể gửi email [{}] tới {}: {}", type, toEmail, exception.getMessage());
+            if (rethrowOnFailure) {
+                throw new IllegalStateException("Gửi email [" + type + "] tới " + toEmail + " thất bại: " + exception.getMessage(), exception);
+            }
         }
     }
 

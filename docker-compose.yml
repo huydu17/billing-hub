@@ -31,6 +31,26 @@ services:
     networks:
       - billing-hub-net
 
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: billinghub-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-billinghub}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-billinghub123}
+    ports:
+      - "${RABBITMQ_AMQP_PORT:-5672}:5672"
+      - "${RABBITMQ_UI_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - billing-hub-net
+
   billinghub:
     container_name: billinghub-backend
     build: .
@@ -41,6 +61,7 @@ services:
     environment:
       DB_HOST: mysql
       REDIS_HOST: redis
+      RABBITMQ_HOST: rabbitmq
     ports:
       - "${PORT:-8081}:${PORT:-8081}"
     depends_on:
@@ -48,12 +69,15 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
+      rabbitmq:
+        condition: service_healthy
     networks:
       - billing-hub-net
 
 volumes:
   mysql_data:
   redis_data:
+  rabbitmq_data:
 
 networks:
   billing-hub-net:

@@ -8,6 +8,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import vn.java.b2bsystem.dto.response.AutoBillingBatchResult;
 import vn.java.b2bsystem.entity.Customer;
 import vn.java.b2bsystem.entity.Invoice;
@@ -22,6 +23,7 @@ import vn.java.b2bsystem.enumeration.CustomerStatus;
 import vn.java.b2bsystem.enumeration.CustomerType;
 import vn.java.b2bsystem.enumeration.InvoiceStatus;
 import vn.java.b2bsystem.enumeration.SubscriptionStatus;
+import vn.java.b2bsystem.messaging.event.InvoiceIssuedEvent;
 import vn.java.b2bsystem.repository.CustomerActivityRepository;
 import vn.java.b2bsystem.repository.InvoiceItemRepository;
 import vn.java.b2bsystem.repository.InvoiceRepository;
@@ -58,9 +60,7 @@ class AutoBillingServiceTest {
     @Mock
     private AuditLogService auditLogService;
     @Mock
-    private InvoicePdfService invoicePdfService;
-    @Mock
-    private EmailService emailService;
+    private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private AutoBillingServiceImpl autoBillingService;
@@ -134,7 +134,7 @@ class AutoBillingServiceTest {
 
         verify(invoiceItemRepository, times(1)).save(any());
         verify(subscriptionRepository, times(1)).save(sub);
-        verify(emailService, never()).sendInvoiceIssuedEmail(any(), any());
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
     }
 
     @Test
@@ -165,7 +165,6 @@ class AutoBillingServiceTest {
             i.setId(501L);
             return i;
         });
-        when(invoicePdfService.generateInvoicePdf(any(Invoice.class))).thenReturn(new byte[]{37, 80, 68, 70});
 
         AutoBillingBatchResult result = autoBillingService.executeAutoBilling(runDate, true, adminUser);
 
@@ -174,8 +173,10 @@ class AutoBillingServiceTest {
         assertEquals(LocalDate.of(2027, 2, 1), sub.getNextBillDate());
         assertEquals(SubscriptionStatus.EXPIRING, sub.getStatus());
 
-        verify(invoicePdfService, times(1)).generateInvoicePdf(any(Invoice.class));
-        verify(emailService, times(1)).sendInvoiceIssuedEmail(any(Invoice.class), any(byte[].class));
+        ArgumentCaptor<InvoiceIssuedEvent> eventCaptor = ArgumentCaptor.forClass(InvoiceIssuedEvent.class);
+        verify(eventPublisher, times(1)).publishEvent(eventCaptor.capture());
+        assertEquals(501L, eventCaptor.getValue().getInvoiceId());
+        assertEquals("finance@vinatech.vn", eventCaptor.getValue().getCustomerEmail());
     }
 
     @Test

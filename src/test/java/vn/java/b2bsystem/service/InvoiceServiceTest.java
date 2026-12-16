@@ -4,9 +4,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import vn.java.b2bsystem.dto.request.InvoiceCreateRequest;
 import vn.java.b2bsystem.dto.request.InvoiceItemRequest;
 import vn.java.b2bsystem.dto.response.InvoiceResponse;
@@ -16,6 +18,7 @@ import vn.java.b2bsystem.enumeration.CustomerType;
 import vn.java.b2bsystem.enumeration.InvoiceStatus;
 import vn.java.b2bsystem.enumeration.PaymentStatus;
 import vn.java.b2bsystem.exception.ApiException;
+import vn.java.b2bsystem.messaging.event.InvoiceIssuedEvent;
 import vn.java.b2bsystem.repository.*;
 import vn.java.b2bsystem.service.implementation.InvoiceServiceImpl;
 
@@ -49,9 +52,9 @@ public class InvoiceServiceTest {
     @Mock
     private EmailService emailService;
     @Mock
-    private InvoicePdfService invoicePdfService;
-    @Mock
     private AuditLogService auditLogService;
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private InvoiceServiceImpl invoiceService;
@@ -138,15 +141,18 @@ public class InvoiceServiceTest {
         when(systemSettingRepository.findFirstByOrderByIdAsc()).thenReturn(Optional.of(
                 SystemSetting.builder().autoSendEmail(true).build()
         ));
-        when(invoicePdfService.generateInvoicePdf(any(Invoice.class))).thenReturn(new byte[]{1, 2, 3});
 
         InvoiceResponse response = invoiceService.issueInvoice(100L, adminUser);
 
         assertNotNull(response);
         assertEquals(InvoiceStatus.ISSUED, response.getStatus());
         assertEquals(LocalDate.now(), response.getIssueDate());
-        verify(invoicePdfService, times(1)).generateInvoicePdf(any(Invoice.class));
-        verify(emailService, times(1)).sendInvoiceIssuedEmail(any(Invoice.class), any(byte[].class));
+
+        ArgumentCaptor<InvoiceIssuedEvent> eventCaptor = ArgumentCaptor.forClass(InvoiceIssuedEvent.class);
+        verify(eventPublisher, times(1)).publishEvent(eventCaptor.capture());
+        assertEquals(100L, eventCaptor.getValue().getInvoiceId());
+        assertEquals("INV-202610-0001", eventCaptor.getValue().getInvoiceNumber());
+        assertEquals("vng@contact.vn", eventCaptor.getValue().getCustomerEmail());
     }
 
     @Test
